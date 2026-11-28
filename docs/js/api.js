@@ -15,14 +15,12 @@ const META_BASE = typeof document !== 'undefined'
   : '';
 
 /**
- * The production deployment serves the web app and the API from the same
- * origin, so the default is the page's own origin. A hosting setup with a
- * separate API can either add the meta tag above or use Settings.
+ * No implicit same-origin default: a static host (e.g. GitHub Pages) must not
+ * be mistaken for an API. A real same-origin API is discovered by detectBase()
+ * probing /api/v1/health. Deployers can still pin an address via the meta tag.
  */
 function defaultBase() {
-  if (typeof location === 'undefined') return '';
-  if (!/^https?:$/.test(location.protocol)) return '';
-  return normalizeBase(META_BASE || location.origin);
+  return normalizeBase(META_BASE);
 }
 
 const DEFAULT_BASE = defaultBase();
@@ -79,6 +77,7 @@ export function setBase(value) {
     if (base) localStorage.setItem(BASE_KEY, base);
     else localStorage.removeItem(BASE_KEY);
   } catch { /* storage blocked — session only */ }
+  setConnection({ base, state: base ? 'unknown' : 'local', lastError: '' });
   return base;
 }
 
@@ -86,17 +85,59 @@ export function hasBase() {
   return getBase() !== '';
 }
 
-export async function detectBase() {
-  if (getBase()) return { ok: true, base: getBase() };
-  if (typeof location === 'undefined' || !/^https?:$/.test(location.protocol)) return { ok: false, base: '' };
+export function clearBase() {
+  try { localStorage.removeItem(BASE_KEY); } catch { /* ignore */ }
+  connection.base = '';
+  connection.state = 'local';
+  connection.lastError = '';
+  dispatchConnection();
+  return '';
+}
+
+export const connection = {
+  state: hasBase() ? 'unknown' : 'local', // unknown | checking | online | offline | unauthorized | local | error
+  base: getBase(),
+  lastError: '',
+  lastCheckedAt: 0,
+  latencyMs: 0,
+  retries: 0,
+};
+
+function dispatchConnection() {
+  if (typeof window !== 'undefined') {
+    try { window.dispatchEvent(new CustomEvent('dxn:api-connection', { detail: { ...connection } })); } catch { /* ignore */ }
+  }
+}
+
+export function getConnection() {
+  return { ...connection };
+}
+
+function setConnection(patch) {
+  Object.assign(connection, patch);
+  connection.base = getBase();
+  dispatchConnection();
+}
+
+export async function detectBase({ force = false } = {}) {
+  const current = getBase();
+  if (current && !force) return { ok: true, base: current, health: null, source: 'configured' };
+  if (typeof location === 'undefined' || !/^https?:$/.test(location.protocol)) return { ok: false, base: '', source: 'none' };
+  setConnection({ state: 'checking', lastError: '' });
   try {
-    const { base, health } = await api.probe('');
-    if (health?.status === 'ok' || health?.status === 'degraded') {
-      setBase(base);
-      return { ok: true, base, health };
+    const result = await api.probe('', { timeout: 6000 });
+    const health = result.health;
+    const ok = Boolean(health && (health.installed === true || health.status === 'ok' || health.status === 'degraded') && typeof health.version === 'string');
+    if (ok) {
+      setBase(result.base || location.origin);
+      setConnection({ state: 'online', lastCheckedAt: Date.now(), latencyMs: result.latencyMs || 0, lastError: '' });
+      return { ok: true, base: getBase(), health, source: 'detected' };
     }
-  } catch { /* no local API */ }
-  return { ok: false, base: '' };
+    setConnection({ state: 'local', lastCheckedAt: Date.now(), lastError: 'No Stockpoint API on this origin' });
+  } catch (error) {
+    setConnection({ state: 'local', lastCheckedAt: Date.now(), lastError: error?.message || 'No API' });
+  }
+  return { ok: false, base: '', source: 'none' };
 }
 
 export function getToken() {
@@ -136,61 +177,75 @@ export function isTokenExpired(meta = getTokenMeta()) {
 
 const TIMEOUT = 20000;
 
-async function request(path, { method = 'GET', body, auth = true, timeout = TIMEOUT } = {}) {
+async function request(path, { method = 'GET', body, auth = true, timeout = TIMEOUT, retries } = {}) {
   const base = getBase();
   if (!base) {
+    setConnection({ state: 'local', lastError: 'No shop server connected' });
     throw new ApiError('No shop server connected yet.', { status: 0, code: 'no_base' });
   }
 
+  const attempts = retries ?? (method === 'GET' ? 2 : 0);
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   const token = getToken();
   if (auth && token && !isTokenExpired()) headers.Authorization = `Bearer ${token}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
+  let lastError = null;
+  for (let attempt = 0; attempt <= attempts; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    const started = Date.now();
+    try {
+      const response = await fetch(`${base}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      clearTimeout(timer);
+      const latency = Date.now() - started;
 
-  let response;
-  try {
-    response = await fetch(`${base}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-  } catch (error) {
-    clearTimeout(timer);
-    if (error?.name === 'AbortError') {
-      throw new ApiError('The shop server took too long to answer.', { status: 0, code: 'timeout' });
+      const text = await response.text();
+      let payload = null;
+      try {
+        payload = text ? JSON.parse(text) : null;
+      } catch {
+        throw new ApiError(
+          `The server replied with something that is not JSON (HTTP ${response.status}). Is the API address pointing at api/public?`,
+          { status: response.status, code: 'bad_gateway' },
+        );
+      }
+
+      if (!response.ok || payload?.success === false) {
+        const code = payload?.error?.code || 'http_error';
+        const message = payload?.message || payload?.error?.message || `Request failed (HTTP ${response.status})`;
+        if (response.status === 401 && auth) setToken('');
+        const state = response.status === 401 || response.status === 403 ? 'unauthorized' : 'online';
+        setConnection({ state, lastCheckedAt: Date.now(), latencyMs: latency, lastError: response.ok ? '' : message, retries: attempt });
+        throw new ApiError(message, { status: response.status, code, payload });
+      }
+
+      setConnection({ state: 'online', lastCheckedAt: Date.now(), latencyMs: latency, lastError: '', retries: 0 });
+      return payload ?? {};
+    } catch (error) {
+      clearTimeout(timer);
+      lastError = error;
+      const isNetwork = error?.status === 0 || error?.code === 'network_error' || error?.code === 'timeout' || error?.name === 'AbortError' || error?.name === 'TypeError';
+      if (!isNetwork || attempt >= attempts) break;
+      const delay = Math.min(2000, 300 * Math.pow(2, attempt));
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
-    throw new ApiError('Cannot reach the shop server. Check the connection or the API address.', {
-      status: 0,
-      code: 'network_error',
-    });
-  }
-  clearTimeout(timer);
-
-  const text = await response.text();
-  let payload = null;
-  try {
-    payload = text ? JSON.parse(text) : null;
-  } catch {
-    throw new ApiError(
-      `The server replied with something that is not JSON (HTTP ${response.status}). Is the API address pointing at api/public?`,
-      { status: response.status, code: 'bad_gateway' },
-    );
   }
 
-  if (!response.ok || payload?.success === false) {
-    const code = payload?.error?.code || 'http_error';
-    const message = payload?.message || payload?.error?.message || `Request failed (HTTP ${response.status})`;
-    if (response.status === 401 && auth) setToken('');
-    throw new ApiError(message, { status: response.status, code, payload });
-  }
-
-  return payload ?? {};
+  const error = lastError instanceof ApiError
+    ? lastError
+    : (lastError?.name === 'AbortError'
+      ? new ApiError('The shop server took too long to answer.', { status: 0, code: 'timeout' })
+      : new ApiError('Cannot reach the shop server. Check the connection or the API address.', { status: 0, code: 'network_error' }));
+  setConnection({ state: error.status === 401 || error.status === 403 ? 'unauthorized' : 'offline', lastCheckedAt: Date.now(), lastError: error.message, retries: attempts });
+  throw error;
 }
 
 const qs = (params = {}) => {
@@ -304,12 +359,13 @@ export const api = {
   syncStatus: () => request('/api/v1/sync/status'),
 
   /** Used by the Settings screen to prove a base URL is a real Stockpoint API. */
-  async probe(baseOverride) {
-    const base = normalizeBase(baseOverride || getBase());
-    const target = base ? `${base}/api/v1/health` : '/api/v1/health';
-    if (!base && !target) throw new ApiError('Enter the API address first.', { code: 'no_base' });
+  async probe(baseOverride, { timeout = 12000 } = {}) {
+    const base = normalizeBase(baseOverride === undefined ? getBase() : baseOverride);
+    const target = base ? `${base}/api/v1/health` : (typeof location !== 'undefined' ? `${location.origin}/api/v1/health` : '');
+    if (!target) throw new ApiError('Enter the API address first.', { code: 'no_base' });
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => controller.abort(), timeout);
+    const started = Date.now();
     try {
       const res = await fetch(target, {
         headers: { Accept: 'application/json' },
@@ -317,13 +373,17 @@ export const api = {
         cache: 'no-store',
       });
       const payload = await res.json().catch(() => null);
+      const latency = Date.now() - started;
       if (!res.ok && !payload) throw new ApiError(`HTTP ${res.status} from ${target}`);
-      return { base: base || (typeof location !== 'undefined' ? location.origin : ''), health: payload };
+      if (!payload || typeof payload !== 'object') throw new ApiError(`The server at ${target} did not return a Stockpoint health payload.`);
+      const resolvedBase = base || (typeof location !== 'undefined' ? location.origin : '');
+      setConnection({ state: 'online', lastCheckedAt: Date.now(), latencyMs: latency, lastError: '' });
+      return { base: resolvedBase, health: payload, latencyMs: latency };
     } catch (error) {
+      const message = error instanceof ApiError ? error.message : `Could not read ${target}. Make sure the API is uploaded and api/public is the web root.`;
+      setConnection({ state: 'offline', lastCheckedAt: Date.now(), lastError: message });
       if (error instanceof ApiError) throw error;
-      throw new ApiError(
-        `Could not read ${target}. Make sure the API is uploaded and api/public is the web root.`,
-      );
+      throw new ApiError(message, { status: 0, code: 'network_error' });
     } finally {
       clearTimeout(timer);
     }

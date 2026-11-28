@@ -89,7 +89,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("🌐 Server Configuration", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkText)
                         Text(
-                            "Connects to the live shop API by default — change it only if\nyou run your own backend or a tunnel.",
+                            "No server is configured in this build. Paste your shop\nserver address (for example http://192.168.1.10:4173/).",
                             fontSize = 12.sp, color = Color.Gray
                         )
                         OutlinedTextField(
@@ -119,9 +119,8 @@ fun SettingsScreen(
                             Text("✅ URL saved. Reloading catalog…", color = EmeraldGreen, fontSize = 12.sp)
                         }
                         Text(
-                            "💡 Tip: the built-in default connects to the shop API baked\n" +
-                            "into this build. For local development or a tunnel, change\n" +
-                            "the origin here — the path is added automatically.",
+                            "💡 Tip: leave this empty to keep sales on this device only.\n" +
+                            "The path (/api/v1) is added automatically.",
                             fontSize = 11.sp, color = Color.Gray
                         )
                     }

@@ -90,6 +90,13 @@ class StockpointViewModel(app: Application) : AndroidViewModel(app) {
     fun loadProducts() {
         viewModelScope.launch {
             val cached = repository.cachedProducts()
+            if (!RetrofitClient.hasBaseUrl()) {
+                _products.value = UiState(
+                    data = cached.takeIf { it.isNotEmpty() },
+                    error = if (cached.isEmpty()) "Set the shop server address in Settings to load the catalogue." else null
+                )
+                return@launch
+            }
             _products.value = UiState(data = cached.takeIf { it.isNotEmpty() }, isLoading = true)
             when (val r = repository.getProducts()) {
                 is Result.Success -> _products.value = UiState(data = r.data)
@@ -358,7 +365,7 @@ class StockpointViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(if (first) 1_200L else 20_000L)
                 first = false
-                syncNow(quiet = true)
+                if (RetrofitClient.hasBaseUrl()) syncNow(quiet = true)
             }
         }
     }

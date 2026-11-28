@@ -693,6 +693,25 @@ async function boot() {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('sw.js').catch(() => { /* no SW on plain http */ });
     });
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      if (store.pendingCount() + store.failedCount() === 0) {
+        window.location.reload();
+      } else {
+        toast('A new version is ready. Reload after queued sales finish syncing.', 'info');
+      }
+    });
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'SW_UPDATED') {
+        if (store.pendingCount() + store.failedCount() === 0) {
+          toast('Updated. Reloading…', 'ok');
+        } else {
+          toast('Update ready. Reload after queued sales sync.', 'info');
+        }
+      }
+    });
   }
 
   try {

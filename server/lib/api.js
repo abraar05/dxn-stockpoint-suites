@@ -86,7 +86,7 @@ function bearer(req) {
 }
 
 function requestAuth(req, url, db) {
-  const token = bearer(req) || clean(req.headers['x-api-key'], 200) || clean(url.searchParams.get('api_key'), 200);
+  const token = bearer(req) || clean(req.headers['x-api-key'], 200);
   if (!token) {
     return { isAdmin: false, isStaff: false, isCustomer: false, role: '', rank: 0, customerId: null, token: '' };
   }
@@ -443,10 +443,16 @@ export function createApi({ db, options = {} }) {
         return;
       }
       if (req.method === 'POST' && path === '/api/v1/orders') {
-        // Customers may order when enabled, but only staff may force oversell.
-        const privileged = auth.rank >= 1;
+        // Customers may order when enabled, but only managers/admins may force oversell.
+        const privileged = auth.rank >= 3;
+        const canOversell = privileged;
         const payload = { ...body, allow_oversell: privileged && bool(body.allow_oversell) === 1 };
-        const result = db.createOrder(payload, { isStaff: privileged, customerId: auth.customerId });
+        const result = db.createOrder(payload, {
+          isAdmin: auth.rank >= 4,
+          isStaff: auth.rank >= 1,
+          customerId: auth.customerId,
+          canOversell,
+        });
         ok(res, { order: result.order, duplicate: result.duplicate }, result.duplicate ? 200 : 201);
         return;
       }

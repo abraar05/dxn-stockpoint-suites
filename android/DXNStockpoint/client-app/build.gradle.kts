@@ -6,7 +6,7 @@ plugins {
 
 val appVersionCode = providers.gradleProperty("dxn.versionCode").get().toInt()
 val appVersionName = providers.gradleProperty("dxn.versionName").get()
-val apiBaseUrl = providers.gradleProperty("dxn.apiBaseUrl").get()
+val apiBaseUrl = providers.gradleProperty("dxn.apiBaseUrl").getOrElse("")
 
 android {
     namespace = "com.dxn.stockpoint.client"

@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 object RetrofitClient {
 
     @Volatile private var baseUrl: String = CoreConfig.defaultBaseUrl
+    fun hasBaseUrl(): Boolean = baseUrl.isNotBlank()
 
     @Volatile var token: String? = null
         private set
@@ -93,7 +94,7 @@ object RetrofitClient {
     @Volatile private var retrofit: Retrofit = buildRetrofit()
 
     private fun buildRetrofit(): Retrofit = Retrofit.Builder()
-        .baseUrl(baseUrl)
+        .baseUrl(if (baseUrl.isBlank()) "http://127.0.0.1:1/" else baseUrl)
         .client(okHttpClient)
         .addConverterFactory(GsonConverterFactory.create(gson))
         .build()
@@ -106,7 +107,7 @@ object RetrofitClient {
      */
     fun normalize(raw: String): String {
         var value = raw.trim()
-        if (value.isEmpty()) return CoreConfig.defaultBaseUrl
+        if (value.isEmpty()) return ""
         if (!value.contains("://")) value = "https://$value"
         value = value.replace(Regex("^http://", RegexOption.IGNORE_CASE), "http://")
             .replace(Regex("^https://", RegexOption.IGNORE_CASE), "https://")

@@ -98,7 +98,7 @@ function connectionCard() {
       <label class="field"><span>API base URL</span>
         <input class="input" id="apiBaseInput" type="url" inputmode="url" spellcheck="false" ${disabled}
           placeholder="${esc(getBase() || 'https://shop.example.com')}" value="${esc(getBase())}">
-        <small>Defaults to this site's own address. Change it only when the API lives on a different domain.</small>
+        <small>Leave empty for local-only mode. A same-origin API is detected automatically; otherwise paste the shop server address.</small>
       </label>
 
       <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -130,7 +130,7 @@ function connectionCard() {
 
 function courierCard() {
   const disabled = canManage() ? '' : 'disabled';
-  const webhookUrl = `${getBase() || location.origin}/api/v1/courier/webhook`;
+  const webhookUrl = hasBase() ? `${getBase()}/api/v1/courier/webhook` : 'Connect a shop server first to get your webhook URL';
   return `
     <div class="card card--pad" id="courierCard">
       <div class="section-head" style="margin-bottom:12px">
@@ -835,16 +835,15 @@ function bind(root) {
   root.querySelector('#saveBaseBtn')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
     const value = baseInput.value.trim();
-    if (!value) { toast('Enter the API address first.', 'error'); return; }
     button.disabled = true;
     button.innerHTML = '<span class="spinner"></span> Connecting…';
-    setBase(value);
-    baseInput.value = getBase();
     try {
-      await api.probe(getBase());
+      const result = await api.probe(value);
+      const base = setBase(result.base);
+      baseInput.value = base;
       await store.syncNow();
       toast('Connected — your catalogue is syncing.', 'ok');
-      location.reload();
+      renderSettings(root);
     } catch (error) {
       toast(error.message, 'error');
       button.disabled = false;

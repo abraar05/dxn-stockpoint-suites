@@ -29,7 +29,7 @@ import {
 /** Storage schema version. Bump only with an additive, replayable migration. */
 const VERSION = 4;
 /** Contract version reported to clients; matches the web/app release train. */
-const APP_VERSION = '3.3.0';
+const APP_VERSION = '3.4.0';
 
 const DEFAULT_SETTINGS = {
   branch_name: 'Mohammadpur Stock Point',
@@ -85,6 +85,9 @@ export class Database {
     this.data = null;
     this.auditContextProvider = null;
     this.auditFallback = { actor: 'system', role: 'SYSTEM' };
+    this.startedAt = Date.now();
+    this.lastSaveAt = 0;
+    this.lastSaveError = '';
     this.load();
   }
 
@@ -247,8 +250,16 @@ export class Database {
   save() {
     this.data.meta.updatedAt = nowIso();
     const temp = `${this.dbPath}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(this.data, null, 2), 'utf8');
-    fs.renameSync(temp, this.dbPath);
+    try {
+      fs.writeFileSync(temp, JSON.stringify(this.data, null, 2), 'utf8');
+      fs.renameSync(temp, this.dbPath);
+      this.lastSaveAt = Date.now();
+      this.lastSaveError = '';
+    } catch (error) {
+      try { fs.rmSync(temp, { force: true }); } catch { /* ignore */ }
+      this.lastSaveError = error?.message || String(error);
+      throw error;
+    }
   }
 
   reset() {
@@ -964,7 +975,7 @@ export class Database {
     return this.mapCustomer(this.data.customers.find((customer) => int(customer.id) === int(id)));
   }
 
-  touchCustomer({ name, phone, memberId, isMember, total, pv, orderAt }) {
+  findCustomerRow({ phone, memberId, name }) {
     const cleanPhone = clean(phone, 40) || null;
     const cleanMember = clean(memberId, 40).toUpperCase() || null;
     let customer = null;
@@ -974,11 +985,18 @@ export class Database {
     if (!customer && cleanPhone) {
       customer = this.data.customers.find((item) => String(item.phone || '') === cleanPhone);
     }
-    if (!customer) {
+    if (!customer && clean(name, 160)) {
       customer = this.data.customers.find(
         (item) => String(item.name).toLowerCase() === clean(name, 160).toLowerCase() && !item.phone && !item.dxn_member_id,
       );
     }
+    return customer;
+  }
+
+  touchCustomer({ name, phone, memberId, isMember, total, pv, orderAt }) {
+    const cleanPhone = clean(phone, 40) || null;
+    const cleanMember = clean(memberId, 40).toUpperCase() || null;
+    let customer = this.findCustomerRow({ name, phone, memberId });
 
     const now = nowIso();
     if (!customer) {
@@ -1237,7 +1255,7 @@ export class Database {
     };
   }
 
-  createOrder(payload, { isAdmin = false, isStaff = false, customerId = null } = {}) {
+  createOrder(payload, { isAdmin = false, isStaff = false, customerId = null, canOversell = false } = {}) {
     if (!isAdmin && !isStaff && this.setting('allow_public_orders', '1') !== '1') {
       throw new ApiError('Ordering is currently disabled for this stockpoint', 403, 'ordering_disabled');
     }
@@ -1247,22 +1265,20 @@ export class Database {
     const customerName = clean(payload.customer_name, 160) || (linkedCustomer ? clean(linkedCustomer.name, 160) : '');
     if (!customerName) throw new ApiError('customer_name is required', 422, 'validation_error');
 
-    const clientUuid = clean(payload.client_uuid, 64);
-    if (clientUuid) {
-      const existing = this.orderByUuid(clientUuid);
-      if (existing) return { order: existing, duplicate: true };
-    }
+    const clientUuid = clean(payload.client_uuid, 64) || uuid();
+    const existing = this.orderByUuid(clientUuid);
+    if (existing) return { order: existing, duplicate: true };
 
     const items = Array.isArray(payload.items) ? payload.items : [];
     if (!items.length) throw new ApiError('At least one item is required', 422, 'validation_error');
 
     const isMember = bool(payload.is_member) === 1;
-    const allowOversell = bool(payload.allow_oversell) === 1;
+    const allowOversell = Boolean(canOversell) && bool(payload.allow_oversell) === 1;
     const discount = Math.max(0, money(payload.discount));
-    const resolved = [];
-    let subtotal = 0;
-    let totalPv = 0;
 
+    // Resolve every line before mutating anything, and aggregate duplicate
+    // product lines so stock is validated on the true total quantity.
+    const aggregated = new Map();
     for (const item of items) {
       if (!item || typeof item !== 'object') continue;
       const productId = int(item.product_id ?? item.productId);
@@ -1275,35 +1291,47 @@ export class Database {
       if (!product) {
         throw new ApiError(`Product ${sku || productId} not found`, 404, 'product_missing');
       }
-      if (!allowOversell && int(product.stock_qty) < quantity) {
+      if (int(product.is_active ?? 1) !== 1) {
+        throw new ApiError(`"${product.name}" is no longer sold`, 409, 'product_inactive');
+      }
+
+      const key = int(product.id);
+      const current = aggregated.get(key);
+      if (current) current.quantity += quantity;
+      else aggregated.set(key, { product, quantity });
+    }
+
+    if (!aggregated.size) throw new ApiError('No valid order items were supplied', 422, 'validation_error');
+
+    const lines = [...aggregated.values()];
+    for (const line of lines) {
+      if (!allowOversell && int(line.product.stock_qty) < line.quantity) {
         throw new ApiError(
-          `Insufficient stock for "${product.name}" (available: ${product.stock_qty})`,
+          `Insufficient stock for "${line.product.name}" (available: ${line.product.stock_qty})`,
           409,
           'insufficient_stock',
         );
       }
-
-      const fallbackPrice = isMember ? money(product.member_price) : money(product.retail_price);
-      const unitPrice = item.unit_price !== undefined && Number.isFinite(Number(item.unit_price))
-        ? Math.max(0, money(item.unit_price))
-        : fallbackPrice;
-      const unitPv = item.unit_pv !== undefined && Number.isFinite(Number(item.unit_pv))
-        ? Math.max(0, money(item.unit_pv))
-        : money(product.pv_points);
-
-      subtotal += unitPrice * quantity;
-      totalPv += unitPv * quantity;
-      resolved.push({ product, quantity, unitPrice, unitPv });
     }
 
-    if (!resolved.length) throw new ApiError('No valid order items were supplied', 422, 'validation_error');
-
+    // Server-authoritative pricing: ignore any client-supplied unit_price/pv.
+    let subtotal = 0;
+    let totalPv = 0;
+    for (const line of lines) {
+      const unitPrice = isMember ? money(line.product.member_price) : money(line.product.retail_price);
+      const unitPv = money(line.product.pv_points);
+      line.unitPrice = unitPrice;
+      line.unitPv = unitPv;
+      subtotal += unitPrice * line.quantity;
+      totalPv += unitPv * line.quantity;
+    }
     subtotal = money(subtotal);
     totalPv = money(totalPv);
+    if (discount > subtotal) {
+      throw new ApiError('Discount cannot exceed the subtotal', 422, 'validation_error');
+    }
     const total = money(Math.max(0, subtotal - discount));
-    const now = nowIso();
-    const rev = this.nextRev();
-    const orderNumberValue = this.nextOrderNumber();
+
     const payment = this.normalizePayments(payload, total);
 
     // A credit balance must be attached to somebody the shop can chase.
@@ -1317,76 +1345,134 @@ export class Database {
       );
     }
 
-    const resolvedCustomerId = linkedCustomerId || this.touchCustomer({
-      name: customerName,
-      phone: payload.customer_phone || (linkedCustomer ? linkedCustomer.phone : null),
-      memberId: payload.dxn_member_id || (linkedCustomer ? linkedCustomer.dxn_member_id : null),
-      isMember,
-      total,
-      pv: totalPv,
-      orderAt: now,
-    });
+    // Resolve the customer row read-only first so validation errors never mutate.
+    const customerProbe = linkedCustomerId
+      ? null
+      : this.findCustomerRow({
+        name: customerName,
+        phone: payload.customer_phone || (linkedCustomer ? linkedCustomer.phone : null),
+        memberId: payload.dxn_member_id || (linkedCustomer ? linkedCustomer.dxn_member_id : null),
+      });
+    const customerBefore = customerProbe ? JSON.parse(JSON.stringify(customerProbe)) : null;
+    const customerIndex = customerProbe ? this.data.customers.indexOf(customerProbe) : -1;
 
-    this.data.meta.counters.order += 1;
-    const order = {
-      id: this.data.meta.counters.order,
-      client_uuid: clientUuid || null,
-      order_number: orderNumberValue,
-      type: 'SALE',
-      original_order_id: null,
-      customer_id: resolvedCustomerId,
-      customer_name: customerName,
-      customer_phone: clean(payload.customer_phone || (linkedCustomer ? linkedCustomer.phone : ''), 40) || null,
-      dxn_member_id: clean(payload.dxn_member_id, 40).toUpperCase() || null,
-      is_member: isMember ? 1 : 0,
-      subtotal,
-      discount,
-      total_amount: total,
-      total_pv: totalPv,
-      status: payment.due > 0 ? 'CONFIRMED' : 'PAID',
-      payment_method: payment.payments[0]?.method
-        || clean(payload.payment_method || 'CASH', 24).toUpperCase()
-        || 'CASH',
-      payment_status: payment.status,
-      amount_paid: payment.paid,
-      due_amount: payment.due,
-      change_amount: payment.change,
-      refunded_amount: 0,
-      payments: payment.payments.map((entry) => {
-        this.data.meta.counters.payment += 1;
-        return { id: this.data.meta.counters.payment, ...entry, paid_at: now };
-      }),
-      refunds: [],
-      note: payload.note ? multiline(payload.note, 500) : null,
-      source: clean(payload.source || 'web', 24) || 'web',
-      courier_provider: null,
-      courier_consignment_id: null,
-      courier_tracking_code: null,
-      courier_status: null,
-      courier_cod_amount: null,
-      courier_created_at: null,
-      created_at: now,
-      updated_at: now,
-      rev,
-      items: resolved.map(({ product, quantity, unitPrice, unitPv }) => ({
-        product_id: int(product.id),
-        sku: String(product.sku),
-        name: String(product.name),
-        quantity,
-        unit_price: unitPrice,
-        unit_pv: unitPv,
-        line_total: round(unitPrice * quantity),
-        line_pv: round(unitPv * quantity),
-      })),
+    const now = nowIso();
+    const productSnapshots = lines.map((line) => ({
+      row: line.product,
+      stock_qty: int(line.product.stock_qty),
+      updated_at: line.product.updated_at,
+      rev: int(line.product.rev, 0),
+    }));
+    const before = {
+      rev: this.data.meta.rev,
+      orderSeq: this.data.meta.orderSeq,
+      orderDay: this.data.meta.orderDay,
+      counters: { ...this.data.meta.counters },
+      ordersLen: this.data.orders.length,
+      customersLen: this.data.customers.length,
+      movementsLen: this.data.movements.length,
+      auditLen: this.data.audit.length,
+      productSnapshots,
+      customerBefore,
+      customerIndex,
     };
 
-    this.data.orders.push(order);
-    for (const line of resolved) {
-      this.applyStockDelta(line.product.id, -line.quantity, 'sale', order.id, true, allowOversell);
+    try {
+      const rev = this.nextRev();
+      const orderNumberValue = this.nextOrderNumber();
+
+      const resolvedCustomerId = linkedCustomerId || this.touchCustomer({
+        name: customerName,
+        phone: payload.customer_phone || (linkedCustomer ? linkedCustomer.phone : null),
+        memberId: payload.dxn_member_id || (linkedCustomer ? linkedCustomer.dxn_member_id : null),
+        isMember,
+        total,
+        pv: totalPv,
+        orderAt: now,
+      });
+
+      this.data.meta.counters.order += 1;
+      const order = {
+        id: this.data.meta.counters.order,
+        client_uuid: clientUuid,
+        order_number: orderNumberValue,
+        type: 'SALE',
+        original_order_id: null,
+        customer_id: resolvedCustomerId,
+        customer_name: customerName,
+        customer_phone: clean(payload.customer_phone || (linkedCustomer ? linkedCustomer.phone : ''), 40) || null,
+        dxn_member_id: clean(payload.dxn_member_id, 40).toUpperCase() || null,
+        is_member: isMember ? 1 : 0,
+        subtotal,
+        discount,
+        total_amount: total,
+        total_pv: totalPv,
+        status: payment.due > 0 ? 'CONFIRMED' : 'PAID',
+        payment_method: payment.payments[0]?.method
+          || clean(payload.payment_method || 'CASH', 24).toUpperCase()
+          || 'CASH',
+        payment_status: payment.status,
+        amount_paid: payment.paid,
+        due_amount: payment.due,
+        change_amount: payment.change,
+        refunded_amount: 0,
+        payments: payment.payments.map((entry) => {
+          this.data.meta.counters.payment += 1;
+          return { id: this.data.meta.counters.payment, ...entry, paid_at: now };
+        }),
+        refunds: [],
+        note: payload.note ? multiline(payload.note, 500) : null,
+        source: clean(payload.source || 'web', 24) || 'web',
+        courier_provider: null,
+        courier_consignment_id: null,
+        courier_tracking_code: null,
+        courier_status: null,
+        courier_cod_amount: null,
+        courier_created_at: null,
+        created_at: now,
+        updated_at: now,
+        rev,
+        items: lines.map(({ product, quantity, unitPrice, unitPv }) => ({
+          product_id: int(product.id),
+          sku: String(product.sku),
+          name: String(product.name),
+          quantity,
+          unit_price: unitPrice,
+          unit_pv: unitPv,
+          line_total: round(unitPrice * quantity),
+          line_pv: round(unitPv * quantity),
+        })),
+      };
+
+      this.data.orders.push(order);
+      for (const line of lines) {
+        this.applyStockDelta(line.product.id, -line.quantity, 'sale', order.id, true, allowOversell);
+      }
+      this.audit('created', 'order', order.id, `${orderNumberValue} · ${total} · ${payment.status}`);
+      this.save();
+      return { order: this.mapOrder(order), duplicate: false };
+    } catch (error) {
+      // Best-effort rollback so a failed save or stock write cannot leave a
+      // half-applied order in memory.
+      this.data.meta.rev = before.rev;
+      this.data.meta.orderSeq = before.orderSeq;
+      this.data.meta.orderDay = before.orderDay;
+      this.data.meta.counters = before.counters;
+      this.data.orders.length = before.ordersLen;
+      this.data.movements.length = before.movementsLen;
+      this.data.audit.length = before.auditLen;
+      for (const snap of before.productSnapshots) {
+        snap.row.stock_qty = snap.stock_qty;
+        snap.row.updated_at = snap.updated_at;
+        snap.row.rev = snap.rev;
+      }
+      if (before.customerIndex >= 0 && before.customerBefore) {
+        this.data.customers[before.customerIndex] = before.customerBefore;
+      } else {
+        this.data.customers.length = before.customersLen;
+      }
+      throw error;
     }
-    this.audit('created', 'order', order.id, `${orderNumberValue} · ${total} · ${payment.status}`);
-    this.save();
-    return { order: this.mapOrder(order), duplicate: false };
   }
 
   orderBalance(orderOrId) {
@@ -1586,20 +1672,28 @@ export class Database {
       }
     }
 
-    const resolved = [];
+    // Aggregate duplicate return lines so the cap is enforced on the total.
+    const aggregated = new Map();
     for (const item of requested) {
       const productId = int(item?.product_id);
       const quantity = Math.max(0, int(item?.quantity));
       if (!productId || quantity <= 0) continue;
       const sold = (original.items || []).find((line) => int(line.product_id) === productId);
       if (!sold) throw new ApiError(`Product ${productId} is not on this order`, 422, 'invalid_item');
-      const remaining = int(sold.quantity) - (alreadyReturned.get(productId) || 0);
-      if (quantity > remaining) {
-        throw new ApiError(`Cannot return ${quantity} of "${sold.name}" — only ${remaining} remain returnable`, 422, 'invalid_quantity');
-      }
-      resolved.push({ sold, quantity });
+      const current = aggregated.get(productId);
+      if (current) current.quantity += quantity;
+      else aggregated.set(productId, { sold, quantity });
     }
-    if (!resolved.length) throw new ApiError('No valid return items were supplied', 422, 'validation_error');
+    if (!aggregated.size) throw new ApiError('No valid return items were supplied', 422, 'validation_error');
+
+    const resolved = [];
+    for (const [productId, entry] of aggregated) {
+      const remaining = int(entry.sold.quantity) - (alreadyReturned.get(productId) || 0);
+      if (entry.quantity > remaining) {
+        throw new ApiError(`Cannot return ${entry.quantity} of "${entry.sold.name}" — only ${remaining} remain returnable`, 422, 'invalid_quantity');
+      }
+      resolved.push(entry);
+    }
 
     const balance = this.orderBalance(original);
     const goodsValue = money(resolved.reduce((sum, line) => sum + money(line.sold.unit_price) * line.quantity, 0));
@@ -1992,9 +2086,7 @@ export class Database {
       staff = this.data.staff
         .filter((row) => int(row.rev, 0) > since)
         .map((row) => this.mapStaff(row));
-      audit = since > 0
-        ? this.data.audit.filter((row) => int(row.id, 0) > since).slice(-300)
-        : this.data.audit.slice(-300);
+      audit = this.data.audit.slice(-300);
     }
 
     return {
@@ -2015,17 +2107,23 @@ export class Database {
   }
 
   health() {
+    let writable = true;
+    try { fs.accessSync(this.dataDir, fs.constants.W_OK); } catch { writable = false; }
+    const dbOk = writable && !this.lastSaveError;
     return {
-      status: 'ok',
+      status: dbOk ? 'ok' : 'degraded',
       version: APP_VERSION,
       driver: 'json',
       installed: true,
       server_time: nowIso(),
+      started_at: new Date(this.startedAt).toISOString(),
       uptime_seconds: Math.round(process.uptime()),
       node: process.version,
       database: {
-        ok: true,
-        error: null,
+        ok: dbOk,
+        error: this.lastSaveError || (writable ? null : 'data directory is not writable'),
+        last_save_at: this.lastSaveAt ? new Date(this.lastSaveAt).toISOString() : null,
+        writable,
         counts: {
           products: this.data.products.length,
           orders: this.data.orders.length,
@@ -2139,7 +2237,7 @@ export class Database {
           source: 'demo',
           allow_oversell: 1,
           items,
-        }, { isAdmin: true });
+        }, { isAdmin: true, canOversell: true });
         const row = this.orderRow(order.order.id);
         if (row) {
           row.created_at = createdAt.toISOString();

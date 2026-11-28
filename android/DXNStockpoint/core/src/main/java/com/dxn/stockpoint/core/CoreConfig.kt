@@ -14,7 +14,7 @@ enum class AppRole { OWNER, CUSTOMER }
  */
 object CoreConfig {
     @Volatile var role: AppRole = AppRole.OWNER
-    @Volatile var defaultBaseUrl: String = "https://shop.example.com/"
+    @Volatile var defaultBaseUrl: String = ""
 }
 
 /**

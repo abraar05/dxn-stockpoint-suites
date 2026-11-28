@@ -352,6 +352,17 @@ export const api = {
   courierReturn: (id, reason = '') => request(`/api/v1/courier/return/${id}`, { method: 'POST', body: { reason } }),
   courierReturns: () => request('/api/v1/courier/returns'),
 
+  // ── Notifications ────────────────────────────────────────────────────────
+  notifications: () => request('/api/v1/notifications'),
+  markNotificationRead: (id) => request(`/api/v1/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () => request('/api/v1/notifications/read-all', { method: 'POST' }),
+  createNotification: (body) => request('/api/v1/notifications', { method: 'POST', body }),
+
+  // ── Push ─────────────────────────────────────────────────────────────────
+  vapidPublicKey: () => request('/api/v1/push/vapid-public-key', { auth: false }),
+  pushSubscribe: (body) => request('/api/v1/push/subscribe', { method: 'POST', body }),
+  pushUnsubscribe: (endpoint) => request('/api/v1/push/unsubscribe', { method: 'POST', body: { endpoint } }),
+
   // ── Settings & sync ──────────────────────────────────────────────────────
   settings: () => request('/api/v1/settings'),
   saveSettings: (patch) => request('/api/v1/settings', { method: 'PUT', body: patch }),

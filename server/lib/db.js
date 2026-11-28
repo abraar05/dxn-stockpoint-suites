@@ -76,19 +76,21 @@ const FALLBACK_PRODUCTS = [
 ];
 
 export class Database {
-  constructor({ dataDir, catalogPath, pin = '2468', adminKey = '' } = {}) {
+  constructor({ dataDir, catalogPath, pin = '2468', adminKey = '', d1 = null, deferLoad = false } = {}) {
     this.dataDir = dataDir;
-    this.dbPath = path.join(dataDir, 'db.json');
+    this.dbPath = dataDir ? path.join(dataDir, 'db.json') : null;
     this.catalogPath = catalogPath;
     this.initialPin = pin;
     this.adminKey = adminKey;
+    this.d1 = d1;
     this.data = null;
+    this._persistPromise = null;
     this.auditContextProvider = null;
     this.auditFallback = { actor: 'system', role: 'SYSTEM' };
     this.startedAt = Date.now();
     this.lastSaveAt = 0;
     this.lastSaveError = '';
-    this.load();
+    if (!deferLoad && !d1) this.load();
   }
 
   /** Lets the HTTP layer attach the current caller to every audit row it writes. */
@@ -138,6 +140,8 @@ export class Database {
     data.meta.counters.expense ||= 0;
     data.meta.counters.staff ||= 0;
     data.meta.counters.payment ||= 0;
+    data.meta.counters.notification ||= 0;
+    data.meta.counters.pushSubscription ||= 0;
     data.meta.orderDay ||= '';
     data.meta.orderSeq = int(data.meta.orderSeq, 0);
     data.settings ||= {};
@@ -150,6 +154,8 @@ export class Database {
     data.customerAccounts ||= [];
     data.expenses ||= [];
     data.staff ||= [];
+    data.notifications ||= [];
+    data.pushSubscriptions ||= [];
     for (const order of data.orders) this.normalizeOrderPayments(order);
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
       if (!data.settings[key]) {
@@ -249,6 +255,15 @@ export class Database {
 
   save() {
     this.data.meta.updatedAt = nowIso();
+    if (this.d1) {
+      // Fire-and-forget: the Worker awaits flushPersist() via ctx.waitUntil.
+      this._persistPromise = this._persistToD1().catch((error) => {
+        this.lastSaveError = error?.message || String(error);
+        throw error;
+      });
+      this.lastSaveAt = Date.now();
+      return;
+    }
     const temp = `${this.dbPath}.tmp`;
     try {
       fs.writeFileSync(temp, JSON.stringify(this.data, null, 2), 'utf8');
@@ -259,6 +274,36 @@ export class Database {
       try { fs.rmSync(temp, { force: true }); } catch { /* ignore */ }
       this.lastSaveError = error?.message || String(error);
       throw error;
+    }
+  }
+
+  async _persistToD1() {
+    const payload = JSON.stringify(this.data);
+    await this.d1.prepare(
+      'INSERT INTO dxn_store (id, data) VALUES (?1, ?2) ' +
+      'ON CONFLICT(id) DO UPDATE SET data = excluded.data'
+    ).bind('main', payload).run();
+    this.lastSaveAt = Date.now();
+    this.lastSaveError = '';
+  }
+
+  async flushPersist() {
+    if (this._persistPromise) {
+      try { await this._persistPromise; } finally { this._persistPromise = null; }
+    }
+  }
+
+  async initD1() {
+    await this.d1.prepare(
+      'CREATE TABLE IF NOT EXISTS dxn_store (id TEXT PRIMARY KEY, data TEXT NOT NULL)'
+    ).run();
+    const row = await this.d1.prepare('SELECT data FROM dxn_store WHERE id = ?1').bind('main').first();
+    if (row && row.data) {
+      this.data = JSON.parse(row.data);
+      this.migrate();
+    } else {
+      this.data = this.seed();
+      await this._persistToD1();
     }
   }
 
@@ -1041,6 +1086,125 @@ export class Database {
     customer.rev = this.nextRev();
   }
 
+  // ── Notifications ─────────────────────────────────────────────────────────
+
+  createNotification({ title, body = '', link = '', audience = 'staff', userId = null } = {}) {
+    this.data.notifications ||= [];
+    this.data.meta.counters ||= {};
+    this.data.meta.counters.notification ||= 0;
+    this.data.meta.counters.notification += 1;
+    const row = {
+      id: this.data.meta.counters.notification,
+      title: clean(title, 120),
+      body: clean(body, 500),
+      link: clean(link, 200) || null,
+      audience: clean(audience, 16) || 'staff',
+      user_id: userId === null ? null : int(userId),
+      read: 0,
+      created_at: nowIso(),
+      rev: this.nextRev(),
+    };
+    this.data.notifications.push(row);
+    if (this.data.notifications.length > 2000) this.data.notifications.splice(0, this.data.notifications.length - 2000);
+    return row;
+  }
+
+  notificationsFor({ audience = 'staff', userId = null, limit = 50 } = {}) {
+    this.data.notifications ||= [];
+    const safeLimit = Math.max(1, Math.min(200, int(limit, 50)));
+    return this.data.notifications
+      .filter((n) => {
+        if (n.audience === 'all') return true;
+        if (n.audience === audience) return true;
+        if (n.user_id !== null && int(n.user_id) === int(userId)) return true;
+        return false;
+      })
+      .slice()
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+      .slice(0, safeLimit)
+      .map((n) => ({ ...n }));
+  }
+
+  unreadCount({ audience = 'staff', userId = null } = {}) {
+    this.data.notifications ||= [];
+    return this.data.notifications.filter((n) => {
+      if (n.read) return false;
+      if (n.audience === 'all') return true;
+      if (n.audience === audience) return true;
+      if (n.user_id !== null && int(n.user_id) === int(userId)) return true;
+      return false;
+    }).length;
+  }
+
+  markNotificationRead(id, { userId = null } = {}) {
+    const row = this.data.notifications.find((n) => int(n.id) === int(id));
+    if (!row) throw new ApiError('Notification not found', 404, 'not_found');
+    row.read = 1;
+    row.rev = this.nextRev();
+    this.save();
+    return row;
+  }
+
+  markAllNotificationsRead({ audience = 'staff', userId = null } = {}) {
+    let changed = 0;
+    for (const n of this.data.notifications) {
+      if (n.read) continue;
+      const matches = n.audience === 'all' || n.audience === audience
+        || (n.user_id !== null && int(n.user_id) === int(userId));
+      if (matches) { n.read = 1; n.rev = this.nextRev(); changed += 1; }
+    }
+    if (changed) this.save();
+    return { changed };
+  }
+
+  // ── Push subscriptions ────────────────────────────────────────────────
+
+  subscribePush({ endpoint, p256dh, auth, audience = 'staff', userId = null } = {}) {
+    this.data.pushSubscriptions ||= [];
+    if (!endpoint) throw new ApiError('endpoint is required', 422, 'validation_error');
+    const existing = this.data.pushSubscriptions.find((row) => row.endpoint === endpoint);
+    if (existing) {
+      existing.p256dh = p256dh;
+      existing.auth = auth;
+      existing.audience = audience;
+      existing.user_id = userId === null ? null : int(userId);
+      existing.rev = this.nextRev();
+      this.save();
+      return existing;
+    }
+    this.data.meta.counters.pushSubscription += 1;
+    const row = {
+      id: this.data.meta.counters.pushSubscription,
+      endpoint: String(endpoint),
+      p256dh: String(p256dh || ''),
+      auth: String(auth || ''),
+      audience: clean(audience, 16) || 'staff',
+      user_id: userId === null ? null : int(userId),
+      created_at: nowIso(),
+      rev: this.nextRev(),
+    };
+    this.data.pushSubscriptions.push(row);
+    this.save();
+    return row;
+  }
+
+  unsubscribePush(endpoint) {
+    const before = this.data.pushSubscriptions.length;
+    this.data.pushSubscriptions = this.data.pushSubscriptions.filter((row) => row.endpoint !== endpoint);
+    if (this.data.pushSubscriptions.length !== before) this.save();
+    return { removed: before - this.data.pushSubscriptions.length };
+  }
+
+  pushSubscriptionsFor({ audience = 'staff', userId = null } = {}) {
+    this.data.pushSubscriptions ||= [];
+    return this.data.pushSubscriptions.filter((row) => {
+      if (row.audience === 'all') return true;
+      if (row.audience === audience) return true;
+      if (row.user_id !== null && int(row.user_id) === int(userId)) return true;
+      return false;
+    });
+  }
+
   // ── Orders ────────────────────────────────────────────────────────────────
 
   /**
@@ -1449,7 +1613,12 @@ export class Database {
         this.applyStockDelta(line.product.id, -line.quantity, 'sale', order.id, true, allowOversell);
       }
       this.audit('created', 'order', order.id, `${orderNumberValue} · ${total} · ${payment.status}`);
-      this.save();
+      this.createNotification({
+        title: `New order ${orderNumberValue}`,
+        body: `${customerName} · ${total} · ${payment.status}`,
+        link: `/orders`,
+        audience: 'staff',
+      });
       return { order: this.mapOrder(order), duplicate: false };
     } catch (error) {
       // Best-effort rollback so a failed save or stock write cannot leave a
@@ -2064,6 +2233,7 @@ export class Database {
     let audit = [];
     let settings = null;
     let truncated = false;
+    let notifications = [];
     if (isStaff) {
       const changedOrders = this.data.orders
         .filter((order) => int(order.rev, 0) > since)
@@ -2081,6 +2251,9 @@ export class Database {
           ? { ...this.settings(), ...this.publicSettings() }
           : this.publicSettings();
       }
+      notifications = this.data.notifications
+        .filter((n) => int(n.rev, 0) > since)
+        .slice(-50);
     }
     if (isAdmin) {
       staff = this.data.staff
@@ -2108,7 +2281,9 @@ export class Database {
 
   health() {
     let writable = true;
-    try { fs.accessSync(this.dataDir, fs.constants.W_OK); } catch { writable = false; }
+    if (!this.d1 && this.dataDir) {
+      try { fs.accessSync(this.dataDir, fs.constants.W_OK); } catch { writable = false; }
+    }
     const dbOk = writable && !this.lastSaveError;
     return {
       status: dbOk ? 'ok' : 'degraded',

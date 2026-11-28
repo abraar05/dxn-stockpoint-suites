@@ -1,0 +1,12 @@
+name = "dxn-stockpoint-api"
+main = "index.js"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dxn-stockpoint"
+database_id = "d10b5236-b361-478a-9d0c-c32b120147a0"
+
+[vars]
+DXN_CORS_ORIGINS = "https://deskamarx.github.io"

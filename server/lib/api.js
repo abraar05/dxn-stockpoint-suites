@@ -569,6 +569,67 @@ export function createApi({ db, options = {} }) {
         return;
       }
 
+      // ── Notifications ─────────────────────────────────────────────────────
+      if (req.method === 'GET' && path === '/api/v1/notifications') {
+        const audience = auth.rank >= 1 ? 'staff' : 'customer';
+        const items = db.notificationsFor({ audience, userId: auth.customerId });
+        ok(res, { notifications: items, unread: db.unreadCount({ audience, userId: auth.customerId }) });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/notifications/read-all') {
+        const audience = auth.rank >= 1 ? 'staff' : 'customer';
+        const result = db.markAllNotificationsRead({ audience, userId: auth.customerId });
+        ok(res, result);
+        return;
+      }
+      const notifMatch = path.match(/^\/api\/v1\/notifications\/(\d+)\/read$/);
+      if (notifMatch && req.method === 'POST') {
+        db.markNotificationRead(int(notifMatch[1]), { userId: auth.customerId });
+        ok(res, { message: 'Marked read' });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/notifications') {
+        requireRank(auth, 3, 'send notifications');
+        const n = db.createNotification({
+          title: body.title,
+          body: body.body,
+          link: body.link,
+          audience: body.audience || 'staff',
+          userId: body.user_id,
+        });
+        ok(res, { notification: n }, 201);
+        return;
+      }
+
+      // ── Push (Web Push / FCM plumbing) ───────────────────────────────────
+      if (req.method === 'GET' && path === '/api/v1/push/vapid-public-key') {
+        ok(res, { publicKey: process.env.VAPID_PUBLIC_KEY || 'BIeZrSsGP4_Yi2hVxE0hhGRMNc3FoIGVwB8Qp_y_2Z4ihqZsS52FMS89bqPkOgohitlI482ia9kckwWim37Rbu4' });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/push/subscribe') {
+        const audience = auth.rank >= 1 ? 'staff' : 'customer';
+        const row = db.subscribePush({
+          endpoint: body.endpoint,
+          p256dh: body.p256dh || body.keys?.p256dh,
+          auth: body.auth || body.keys?.auth,
+          audience,
+          userId: auth.customerId,
+        });
+        ok(res, { subscription: row, message: 'Subscribed' });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/push/unsubscribe') {
+        const result = db.unsubscribePush(body.endpoint);
+        ok(res, result);
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/push/subscriptions') {
+        requireRank(auth, 3, 'view push subscriptions');
+        const audience = auth.rank >= 1 ? 'staff' : 'customer';
+        ok(res, { subscriptions: db.pushSubscriptionsFor({ audience, userId: auth.customerId }) });
+        return;
+      }
+
       // ── Settings ──────────────────────────────────────────────────────────
       if (req.method === 'GET' && path === '/api/v1/settings') {
         if (auth.rank < 3) {

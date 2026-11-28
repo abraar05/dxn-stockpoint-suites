@@ -635,6 +635,51 @@ function wireChrome() {
     }
   });
 
+  const notifBtn = $('#notifBtn');
+  const notifCount = $('#notifCount');
+  async function refreshNotifications() {
+    if (!hasBase()) return;
+    try {
+      const r = await api.notifications();
+      const unread = Number(r.unread || 0);
+      if (notifCount) {
+        notifCount.textContent = unread > 99 ? '99+' : String(unread);
+        notifCount.hidden = unread === 0;
+      }
+      if (notifBtn) {
+        notifBtn.onclick = async () => {
+          const items = r.notifications || [];
+          if (!items.length) { toast('No notifications.', 'info'); return; }
+          const lines = items.slice(0, 8).map((n) => `• ${n.title}${n.body ? ' — ' + n.body : ''}`).join('\\n');
+          toast(lines, 'info');
+          await api.markAllNotificationsRead().catch(() => {});
+          refreshNotifications();
+        };
+      }
+    } catch { /* ignore */ }
+  }
+  refreshNotifications();
+  setInterval(refreshNotifications, 60000);
+
+  // Best-effort Web Push subscription (PWA only).
+  (async () => {
+    if (!hasBase()) return;
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const { publicKey } = await api.vapidPublicKey();
+      if (!publicKey) return;
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      }).catch(() => null);
+      if (sub) {
+        const json = sub.toJSON();
+        await api.pushSubscribe({ endpoint: sub.endpoint, keys: json.keys });
+      }
+    } catch { /* push optional */ }
+  })();
+
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     window.__dxnInstallPrompt = event;
@@ -657,6 +702,15 @@ function wireChrome() {
 }
 
 // ── Boot ────────────────────────────────────────────────────────────────────
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
 
 async function boot() {
   if (booted) return;

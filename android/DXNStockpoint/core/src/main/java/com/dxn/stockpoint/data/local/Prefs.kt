@@ -17,6 +17,7 @@ object Prefs {
     private const val KEY_TIER = "tier"
     private const val KEY_REV = "last_rev"
     private const val KEY_CART = "cart_snapshot"
+    private const val KEY_THEME = "theme"
 
     /**
      * Endpoint baked in at build time (BuildConfig.API_BASE_URL). Fresh
@@ -96,6 +97,11 @@ object Prefs {
     var lastRev: Int
         get() = p().getInt(KEY_REV, 0)
         set(value) = p().edit().putInt(KEY_REV, value).apply()
+
+    /** Selected UI theme (forest, forest_dark, ocean, sunset). */
+    var theme: String
+        get() = p().getString(KEY_THEME, "forest") ?: "forest"
+        set(value) = p().edit().putString(KEY_THEME, value).apply()
 
     /** Serialised cart so a half-built sale survives the app being killed. */
     var cartSnapshot: String

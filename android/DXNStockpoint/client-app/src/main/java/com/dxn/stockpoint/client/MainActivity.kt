@@ -6,10 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -21,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,6 +33,8 @@ import com.dxn.stockpoint.client.ui.screens.AccountScreen
 import com.dxn.stockpoint.client.ui.screens.ClientOrdersScreen
 import com.dxn.stockpoint.client.ui.screens.ClientSettingsScreen
 import com.dxn.stockpoint.client.ui.screens.TrackScreen
+import com.dxn.stockpoint.data.local.Prefs
+import com.dxn.stockpoint.ui.theme.AppTheme
 import com.dxn.stockpoint.client.viewmodel.ClientViewModel
 import com.dxn.stockpoint.ui.components.SyncStrip
 import com.dxn.stockpoint.ui.screens.CartScreen
@@ -43,7 +50,7 @@ private enum class ClientTab(val title: String, val icon: ImageVector) {
     ACCOUNT("Account", Icons.Default.Person)
 }
 
-private enum class ClientOverlay { SETTINGS, TRACK }
+private enum class ClientOverlay { SETTINGS, TRACK, PV }
 
 class MainActivity : ComponentActivity() {
 
@@ -52,15 +59,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            DXNStockpointTheme {
-                DXNShopApp(viewModel)
+            val themeName = remember { mutableStateOf(Prefs.theme) }
+            val appTheme = remember(themeName.value) {
+                AppTheme.values().firstOrNull { it.name.equals(themeName.value, ignoreCase = true) } ?: AppTheme.FOREST
+            }
+            DXNStockpointTheme(theme = appTheme) {
+                DXNShopApp(viewModel, themeName)
             }
         }
     }
 }
 
 @Composable
-private fun DXNShopApp(viewModel: ClientViewModel) {
+private fun DXNShopApp(viewModel: ClientViewModel, themeName: MutableState<String>) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(ClientTab.SHOP) }
     var overlay by remember { mutableStateOf<ClientOverlay?>(null) }
@@ -104,8 +115,10 @@ private fun DXNShopApp(viewModel: ClientViewModel) {
         ClientOverlay.SETTINGS -> {
             ClientSettingsScreen(
                 currentServerUrl = serverUrl,
+                currentTheme = themeName.value,
                 onBack = { overlay = null },
-                onSaveServerUrl = viewModel::saveServerUrl
+                onSaveServerUrl = viewModel::saveServerUrl,
+                onSaveTheme = { t -> Prefs.theme = t; themeName.value = t }
             )
             return
         }
@@ -120,6 +133,31 @@ private fun DXNShopApp(viewModel: ClientViewModel) {
                 },
                 onTrack = viewModel::trackOrder
             )
+            return
+        }
+        ClientOverlay.PV -> {
+            Column {
+                TopAppBar(
+                    title = { Text("PV Planner") },
+                    navigationIcon = {
+                        IconButton(onClick = { overlay = null }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = ForestGreen, titleContentColor = Color.White)
+                )
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewClient = WebViewClient()
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            loadUrl("https://deskamarx.github.io/dxn-stockpoint/#/pv")
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             return
         }
         null -> Unit
@@ -200,6 +238,7 @@ private fun DXNShopApp(viewModel: ClientViewModel) {
                     onSettingsClick = { overlay = ClientOverlay.SETTINGS },
                     onAdminClick = null,
                     onAccountClick = { tab = ClientTab.ACCOUNT },
+                    onPvClick = { overlay = ClientOverlay.PV },
                     accountIcon = Icons.Default.Person,
                     accountDescription = if (loggedIn) "My account" else "Sign in",
                     title = "DXN Shop",

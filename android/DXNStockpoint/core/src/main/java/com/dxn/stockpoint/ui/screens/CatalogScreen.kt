@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -53,6 +54,7 @@ fun CatalogScreen(
     onSettingsClick: () -> Unit,
     onAdminClick: (() -> Unit)? = null,
     onAccountClick: (() -> Unit)? = null,
+    onPvClick: (() -> Unit)? = null,
     accountIcon: ImageVector = Icons.Default.Person,
     accountDescription: String = "Account",
     title: String = "Mohammadpur Stock Point",
@@ -98,6 +100,11 @@ fun CatalogScreen(
                     onAccountClick?.let { openAccount ->
                         IconButton(onClick = openAccount) {
                             Icon(accountIcon, contentDescription = accountDescription, tint = Color.White)
+                        }
+                    }
+                    onPvClick?.let { openPv ->
+                        IconButton(onClick = openPv) {
+                            Icon(Icons.Default.Calculate, contentDescription = "PV Planner", tint = Color.White)
                         }
                     }
                     IconButton(onClick = onSettingsClick) {

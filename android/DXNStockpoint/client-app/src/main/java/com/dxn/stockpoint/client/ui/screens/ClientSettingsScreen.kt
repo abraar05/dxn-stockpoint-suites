@@ -22,15 +22,19 @@ import com.dxn.stockpoint.ui.theme.DarkText
 import com.dxn.stockpoint.ui.theme.EmeraldGreen
 import com.dxn.stockpoint.ui.theme.ForestGreen
 import com.dxn.stockpoint.ui.theme.LightGreen
+import com.dxn.stockpoint.ui.theme.AppTheme
 
 @Composable
 fun ClientSettingsScreen(
     currentServerUrl: String,
+    currentTheme: String = "forest",
     onBack: () -> Unit,
-    onSaveServerUrl: (String) -> Unit
+    onSaveServerUrl: (String) -> Unit,
+    onSaveTheme: (String) -> Unit = {}
 ) {
     var serverUrl by remember(currentServerUrl) { mutableStateOf(currentServerUrl) }
     var saved by remember { mutableStateOf(false) }
+    var selectedTheme by remember(currentTheme) { mutableStateOf(currentTheme) }
 
     Scaffold(
         topBar = {
@@ -96,6 +100,28 @@ fun ClientSettingsScreen(
                         }
                         if (saved) {
                             Text("Saved. Reloading the catalogue…", color = EmeraldGreen, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(2.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Appearance", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkText)
+                        Text("Pick a polished theme for the shop.", fontSize = 12.sp, color = Color.Gray)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppTheme.values().forEach { t ->
+                                FilterChip(
+                                    selected = selectedTheme.equals(t.name, ignoreCase = true),
+                                    onClick = { selectedTheme = t.name; onSaveTheme(t.name.lowercase()) },
+                                    label = { Text(t.label, fontSize = 12.sp) }
+                                )
+                            }
                         }
                     }
                 }

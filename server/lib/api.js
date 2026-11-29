@@ -630,6 +630,22 @@ export function createApi({ db, options = {} }) {
         return;
       }
 
+      if (req.method === 'POST' && path === '/api/v1/stock/take') {
+        requireRank(auth, 3, 'run a stock take');
+        const result = db.stockTake(body.items, clean(body.reason || 'stock_take', 64));
+        ok(res, result);
+        return;
+      }
+
+      if (req.method === 'GET' && path === '/api/v1/reports/profit-loss') {
+        requireRank(auth, 1, 'view reports');
+        ok(res, db.profitLoss(
+          clean(url.searchParams.get('from'), 12),
+          clean(url.searchParams.get('to'), 12),
+        ));
+        return;
+      }
+
       // ── Settings ──────────────────────────────────────────────────────────
       if (req.method === 'GET' && path === '/api/v1/settings') {
         if (auth.rank < 3) {

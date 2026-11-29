@@ -60,6 +60,7 @@ const PUBLIC_SETTING_KEYS = [
 const PRODUCT_FIELDS = [
   'sku', 'name', 'category', 'description', 'retail_price', 'member_price',
   'pv_points', 'stock_qty', 'low_stock_at', 'image_url', 'is_active',
+  'tax_rate', 'cost_price',
 ];
 
 const FALLBACK_PRODUCTS = [
@@ -680,6 +681,7 @@ export class Database {
         total_orders: 0,
         total_spent: 0,
         total_pv: 0,
+        loyalty_points: 0,
         last_order_at: null,
         created_at: now,
         updated_at: now,
@@ -858,6 +860,8 @@ export class Database {
       retail_price: money(input.retail_price),
       member_price: money(input.member_price),
       pv_points: money(input.pv_points),
+      tax_rate: Math.max(0, money(input.tax_rate)),
+      cost_price: Math.max(0, money(input.cost_price)),
       stock_qty: Math.max(0, int(input.stock_qty)),
       low_stock_at: Math.max(0, int(input.low_stock_at, 5)),
       image_url: clean(input.image_url, 255) || null,
@@ -923,6 +927,26 @@ export class Database {
 
   restoreProduct(id) {
     return this.updateProduct(id, { is_active: 1 });
+  }
+
+  stockTake(items, reason = 'stock_take') {
+    const cleaned = Array.isArray(items) ? items : [];
+    const results = [];
+    for (const entry of cleaned) {
+      const productId = int(entry?.product_id ?? entry?.productId);
+      const counted = int(entry?.counted_qty ?? entry?.countedQty ?? entry?.quantity, -1);
+      if (productId <= 0 || counted < 0) continue;
+      const product = this.productRow(productId);
+      if (!product) continue;
+      const delta = counted - int(product.stock_qty);
+      if (delta !== 0) {
+        this.applyStockDelta(productId, delta, clean(reason || 'stock_take', 64));
+      }
+      results.push({ product_id: productId, counted, previous: int(product.stock_qty) - delta, delta });
+    }
+    this.audit('stock_take', 'product', null, `${results.length} items`);
+    this.save();
+    return { items: results, count: results.length };
   }
 
   applyStockDelta(productId, delta, reason = 'adjustment', orderId = null, bumpRev = true, oversell = false) {
@@ -998,6 +1022,7 @@ export class Database {
       total_orders: int(row.total_orders),
       total_spent: money(row.total_spent),
       total_pv: money(row.total_pv),
+      loyalty_points: int(row.loyalty_points),
       last_order_at: row.last_order_at ?? null,
       created_at: row.created_at ?? null,
       updated_at: row.updated_at ?? null,
@@ -1076,12 +1101,13 @@ export class Database {
     return customer.id;
   }
 
-  adjustCustomerTotals(customerId, { orders = 0, spent = 0, pv = 0 }) {
+  adjustCustomerTotals(customerId, { orders = 0, spent = 0, pv = 0, loyalty = 0 }) {
     const customer = this.data.customers.find((item) => int(item.id) === int(customerId));
     if (!customer) return;
     customer.total_orders = Math.max(0, int(customer.total_orders) + orders);
     customer.total_spent = Math.max(0, round(money(customer.total_spent) + spent));
     customer.total_pv = Math.max(0, round(money(customer.total_pv) + pv));
+    customer.loyalty_points = Math.max(0, int(customer.loyalty_points) + int(loyalty));
     customer.updated_at = nowIso();
     customer.rev = this.nextRev();
   }
@@ -1481,20 +1507,25 @@ export class Database {
     // Server-authoritative pricing: ignore any client-supplied unit_price/pv.
     let subtotal = 0;
     let totalPv = 0;
+    let totalTax = 0;
     for (const line of lines) {
       const unitPrice = isMember ? money(line.product.member_price) : money(line.product.retail_price);
       const unitPv = money(line.product.pv_points);
+      const taxRate = money(line.product.tax_rate);
       line.unitPrice = unitPrice;
       line.unitPv = unitPv;
+      line.taxRate = taxRate;
       subtotal += unitPrice * line.quantity;
       totalPv += unitPv * line.quantity;
+      totalTax += unitPrice * line.quantity * (taxRate / 100);
     }
     subtotal = money(subtotal);
     totalPv = money(totalPv);
+    totalTax = money(totalTax);
     if (discount > subtotal) {
       throw new ApiError('Discount cannot exceed the subtotal', 422, 'validation_error');
     }
-    const total = money(Math.max(0, subtotal - discount));
+    const total = money(Math.max(0, subtotal - discount + totalTax));
 
     const payment = this.normalizePayments(payload, total);
 
@@ -1554,6 +1585,11 @@ export class Database {
         pv: totalPv,
         orderAt: now,
       });
+
+      const loyaltyEarned = Math.floor(total / 100);
+      if (loyaltyEarned > 0 && resolvedCustomerId) {
+        this.adjustCustomerTotals(resolvedCustomerId, { loyalty: loyaltyEarned });
+      }
 
       this.data.meta.counters.order += 1;
       const order = {
@@ -2212,6 +2248,54 @@ export class Database {
       top_products: [...byProduct.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 10).map((entry) => ({ ...entry, revenue: money(entry.revenue) })),
       top_customers: [...byCustomer.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 10).map((entry) => ({ ...entry, revenue: money(entry.revenue) })),
       currency: this.setting('currency', 'BDT'),
+    };
+  }
+
+  profitLoss(from = '', to = '') {
+    const live = this.data.orders.filter((order) => order.status !== 'CANCELLED');
+    const filtered = live.filter((order) => {
+      if (from && dateKey(order.created_at) < from) return false;
+      if (to && dateKey(order.created_at) > to) return false;
+      return true;
+    });
+    let revenue = 0;
+    let cogs = 0;
+    let pv = 0;
+    for (const order of filtered) {
+      if (order.type === 'RETURN') continue;
+      revenue += money(order.total_amount);
+      pv += money(order.total_pv);
+      for (const item of order.items || []) {
+        const product = this.productRow(item.product_id);
+        const cost = product ? money(product.cost_price) : 0;
+        cogs += cost * int(item.quantity);
+      }
+    }
+    // refunds reduce revenue
+    for (const order of filtered) {
+      if (order.type !== 'RETURN') continue;
+      revenue += money(order.total_amount); // negative
+    }
+    const expenses = this.data.expenses
+      .filter((e) => {
+        if (from && dateKey(e.created_at) < from) return false;
+        if (to && dateKey(e.created_at) > to) return false;
+        return true;
+      })
+      .reduce((sum, e) => sum + money(e.amount), 0);
+    const grossProfit = revenue - cogs;
+    const netProfit = grossProfit - expenses;
+    return {
+      from: from || null,
+      to: to || null,
+      revenue: money(revenue),
+      cogs: money(cogs),
+      gross_profit: money(grossProfit),
+      expenses: money(expenses),
+      net_profit: money(netProfit),
+      total_pv: money(pv),
+      order_count: filtered.filter((o) => o.type !== 'RETURN').length,
+      return_count: filtered.filter((o) => o.type === 'RETURN').length,
     };
   }
 

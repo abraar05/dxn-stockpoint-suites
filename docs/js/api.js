@@ -308,6 +308,8 @@ export const api = {
     request('/api/v1/stock/update', { method: 'POST', body: { productId, newQuantity, reason } }),
   stockAdjust: (productId, delta, reason = 'adjustment') =>
     request('/api/v1/stock/adjust', { method: 'POST', body: { productId, delta, reason } }),
+  stockTake: (items, reason = 'stock_take') =>
+    request('/api/v1/stock/take', { method: 'POST', body: { items, reason } }),
   movements: (limit = 100) => request(`/api/v1/stock/movements${qs({ limit })}`),
 
   // ── Orders ───────────────────────────────────────────────────────────────
@@ -341,6 +343,7 @@ export const api = {
   customers: (q = '') => request(`/api/v1/customers${qs({ q })}`),
   dashboard: () => request('/api/v1/dashboard'),
   salesReport: (from, to) => request(`/api/v1/reports/sales${qs({ from, to })}`),
+  profitLoss: (from, to) => request(`/api/v1/reports/profit-loss${qs({ from, to })}`),
   demoSeed: () => request('/api/v1/demo/seed', { method: 'POST' }),
 
   // ── Courier (SteadFast) ─────────────────────────────────────────────────

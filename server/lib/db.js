@@ -815,6 +815,8 @@ export class Database {
       retail_price: money(row.retail_price),
       member_price: money(row.member_price),
       pv_points: money(row.pv_points),
+      tax_rate: money(row.tax_rate),
+      cost_price: money(row.cost_price),
       stock_qty: int(row.stock_qty),
       low_stock_at: int(row.low_stock_at, 5),
       image_url: row.image_url ?? null,

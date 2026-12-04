@@ -1213,3 +1213,34 @@ details > summary::-webkit-details-marker { display: none; }
   .pv-plan__head { flex-direction: column; }
   .pv-level-row { grid-template-columns: minmax(0, 1fr) 74px auto; }
 }
+
+/* ==========================================================================
+   Accessibility and touch polish (v3.4)
+   ========================================================================== */
+
+input:focus-visible, textarea:focus-visible, select:focus-visible,
+.search-trigger:focus-visible {
+  outline: 2px solid var(--primary-2);
+  outline-offset: 2px;
+}
+.btn:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-2) 28%, transparent); }
+
+/* Comfortable tap targets for counter staff on phones and tablets. */
+@media (pointer: coarse) {
+  .btn, .icon-btn, .chip, .stepper button, .quick-product { min-height: 44px; }
+  .stepper button { width: 32px; }
+}
+
+@media (prefers-contrast: more) {
+  :root { --border: #69796f; --border-strong: #46564c; --muted: #35483d; }
+  [data-theme="dark"] { --border: #aabdb1; --muted: #d8e5dc; }
+  .btn, .card, .product, .stat-card, .input, .select { border-width: 2px; }
+  .empty { border-style: solid; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar, .overlay, .modal__panel, .more-sheet::before { backdrop-filter: none !important; }
+}
+
+[data-theme="dark"] * { scrollbar-color: #486154 transparent; scrollbar-width: thin; }
+.empty { border: 1px dashed var(--border); border-radius: var(--radius); background: var(--surface-2); }

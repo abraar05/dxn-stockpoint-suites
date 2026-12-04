@@ -69,7 +69,7 @@ fun ProductThumb(
             else -> Icon(
                 imageVector = Icons.Default.Inventory2,
                 contentDescription = null,
-                tint = ForestGreen.copy(alpha = 0.45f),
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                 modifier = Modifier.size(32.dp)
             )
         }
@@ -83,8 +83,8 @@ fun GlassmorphicProductCard(
     product: Product,
     onAddToCart: () -> Unit
 ) {
-    val stockColor = if (product.stockQty < 5) Color(0xFFD32F2F) else EmeraldGreen
-    val isOutOfStock = product.stockQty == 0
+    val stockColor = if (product.isLowStock) Color(0xFFD32F2F) else EmeraldGreen
+    val isOutOfStock = product.isOutOfStock
 
     Box(
         modifier = Modifier
@@ -134,7 +134,7 @@ fun GlassmorphicProductCard(
                         text = "PV: ${product.pvPoints}",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = ForestGreen,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .background(LightGreen, RoundedCornerShape(8.dp))
                             .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -163,7 +163,7 @@ fun GlassmorphicProductCard(
                         text = "Member: ৳${"%.2f".format(product.memberPrice)}",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = ForestGreen
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = "Retail: ৳${"%.2f".format(product.retailPrice)}",
@@ -177,7 +177,7 @@ fun GlassmorphicProductCard(
                     onClick = onAddToCart,
                     enabled = !isOutOfStock,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ForestGreen,
+                        containerColor = MaterialTheme.colorScheme.primary,
                         disabledContainerColor = Color.LightGray
                     ),
                     shape = RoundedCornerShape(12.dp)
@@ -198,10 +198,13 @@ fun CartBadgeFab(itemCount: Int, onClick: () -> Unit) {
     Box {
         FloatingActionButton(
             onClick = onClick,
-            containerColor = ForestGreen,
+            containerColor = MaterialTheme.colorScheme.primary,
             contentColor = Color.White
         ) {
-            Icon(Icons.Default.ShoppingCart, contentDescription = "Cart")
+            Icon(
+                Icons.Default.ShoppingCart,
+                contentDescription = if (itemCount > 0) "Cart, $itemCount items" else "Cart"
+            )
         }
         if (itemCount > 0) {
             Box(
@@ -237,9 +240,9 @@ fun StatCard(title: String, value: String, icon: ImageVector, modifier: Modifier
             modifier = Modifier.padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(icon, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(28.dp))
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
             Spacer(modifier = Modifier.height(8.dp))
-            Text(text = value, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = ForestGreen)
+            Text(text = value, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
             Text(text = title, fontSize = 11.sp, color = DarkText.copy(alpha = 0.7f))
         }
     }

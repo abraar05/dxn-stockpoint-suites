@@ -32,7 +32,6 @@ import com.dxn.stockpoint.data.model.CustomerProfile
 import com.dxn.stockpoint.ui.components.StatCard
 import com.dxn.stockpoint.ui.theme.DarkText
 import com.dxn.stockpoint.ui.theme.EmeraldGreen
-import com.dxn.stockpoint.ui.theme.ForestGreen
 import com.dxn.stockpoint.ui.theme.LightGreen
 
 @Composable
@@ -41,6 +40,7 @@ fun AccountScreen(
     loggedIn: Boolean,
     busy: Boolean,
     error: String?,
+    profileError: String?,
     onLogin: (String, String) -> Unit,
     onRegister: (String, String, String, String) -> Unit,
     onLogout: () -> Unit,
@@ -63,17 +63,18 @@ fun AccountScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ForestGreen,
-                    titleContentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         },
-        containerColor = Color(0xFFF0F4F1)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (loggedIn && profile != null) {
             ProfileContent(
                 profile = profile,
                 modifier = Modifier.padding(padding),
+                profileError = profileError,
                 onLogout = onLogout,
                 onRefresh = onRefresh,
                 onOrders = onOrders,
@@ -97,6 +98,7 @@ fun AccountScreen(
 private fun ProfileContent(
     profile: CustomerProfile,
     modifier: Modifier,
+    profileError: String?,
     onLogout: () -> Unit,
     onRefresh: () -> Unit,
     onOrders: () -> Unit,
@@ -108,6 +110,22 @@ private fun ProfileContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        profileError?.let { message ->
+            item {
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE))
+                ) {
+                    Text(
+                        text = "Couldn't refresh profile: $message",
+                        modifier = Modifier.padding(12.dp),
+                        color = Color(0xFFB71C1C),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -130,7 +148,7 @@ private fun ProfileContent(
                             profile.name.firstOrNull()?.uppercase() ?: "?",
                             fontSize = 30.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = ForestGreen
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -239,7 +257,7 @@ private fun AccountAction(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = ForestGreen)
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.Bold, color = DarkText)
@@ -274,7 +292,7 @@ private fun AuthContent(
                 Icon(
                     Icons.Default.Person,
                     contentDescription = null,
-                    tint = ForestGreen,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(56.dp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -368,7 +386,7 @@ private fun AuthContent(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !busy,
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             contentPadding = PaddingValues(14.dp)
                         ) {
                             if (busy) {

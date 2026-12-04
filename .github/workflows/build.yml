@@ -158,8 +158,8 @@ jobs:
 
             API origin: ${{ env.DXN_API_URL != '' && env.DXN_API_URL || 'placeholder — open Settings → Server and paste your shop API origin (https://your-domain/ or http://<shop-pc-ip>:4173)' }}
 
-            Web app: https://deskamarx.github.io/dxn-stockpoint/
-            Suite: https://deskamarx.github.io/dxn-stockpoint/suite.html
+            Web app: https://abraar05.github.io/dxn-stockpoint-suites/
+            Suite: https://abraar05.github.io/dxn-stockpoint-suites/suite.html
             One server powers all three; sales, stock and orders share the same revision feed.
           files: |
             dist/android/*.apk
@@ -168,3 +168,7 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Remove temporary signing keys
+        if: always()
+        run: rm -f "$RUNNER_TEMP/owner.jks" "$RUNNER_TEMP/client.jks"

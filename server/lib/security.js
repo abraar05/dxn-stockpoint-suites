@@ -101,6 +101,34 @@ export function corsHeaders(req, allowedOrigins = []) {
   };
 }
 
+/**
+ * Production pre-flight checks shared by the Node server and its tests.
+ * Development defaults are convenient locally but must never be deployed.
+ */
+export function validateProductionSecrets({
+  pin, adminKey, production = false, trustProxy = true, corsOrigins = [],
+} = {}) {
+  const errors = [];
+  const warnings = [];
+  if (!production) return { ok: true, errors, warnings };
+
+  if (pin === '2468') {
+    errors.push('Refusing to start in production mode with the default PIN 2468. Set DXN_PIN.');
+  }
+  if (adminKey === 'local-dev-admin-key-change-me' || !adminKey) {
+    errors.push('Refusing to start in production mode with the default admin key. Set DXN_ADMIN_KEY.');
+  } else if (adminKey.length < 24) {
+    warnings.push('DXN_ADMIN_KEY is shorter than 24 characters. Use a long random value.');
+  }
+  if (!trustProxy) {
+    warnings.push('DXN_TRUST_PROXY is off. Per-IP rate limits will see the reverse proxy address.');
+  }
+  if (corsOrigins.includes('*')) {
+    warnings.push('DXN_CORS_ORIGINS=* allows every website to call the API. Prefer an explicit list.');
+  }
+  return { ok: errors.length === 0, errors, warnings };
+}
+
 export function securityHeaders(req) {
   const https = req.socket?.encrypted === true
     || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';

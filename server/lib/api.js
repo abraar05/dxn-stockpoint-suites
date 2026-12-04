@@ -751,7 +751,9 @@ export function createApi({ db, options = {} }) {
       if (req.method === 'POST' && path === '/api/v1/courier/webhook') {
         const supplied = bearer(req) || clean(url.searchParams.get('token'), 200);
         const expected = courier.webhookToken();
-        if (expected !== '' && !safeEqual(expected, supplied)) {
+        // A webhook that changes order status must never be open because the
+        // shop forgot to configure its token.
+        if (expected === '' || !safeEqual(expected, supplied)) {
           throw new ApiError('Unauthorized', 401, 'unauthorized');
         }
         const consignmentId = int(body.consignment_id);

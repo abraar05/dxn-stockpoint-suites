@@ -64,12 +64,12 @@ fun SettingsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ForestGreen,
-                    titleContentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         },
-        containerColor = Color(0xFFF0F4F1)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -108,7 +108,7 @@ fun SettingsScreen(
                                 urlSaved = true
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -197,7 +197,7 @@ fun SettingsScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Text("Take a snapshot")
@@ -300,7 +300,7 @@ fun SettingsScreen(
                         Text(
                             "Mohammadpur Stock Point",
                             fontWeight = FontWeight.ExtraBold,
-                            color = ForestGreen,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 16.sp,
                             textAlign = TextAlign.Center
                         )

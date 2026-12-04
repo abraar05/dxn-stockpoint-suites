@@ -14,6 +14,7 @@ import {
   clean,
   dateKey,
   hashPin,
+  hashToken,
   int,
   money,
   multiline,
@@ -465,13 +466,12 @@ export class Database {
     this.data.sessions = this.data.sessions
       .filter((session) => new Date(session.expires_at).getTime() > Date.now())
       .slice(-40);
-    this.data.sessions.push({
-      token,
+    this.data.sessions.push(this.sessionRecord(token, {
       created_at: nowIso(),
       expires_at: expires,
       role,
       staff_id: staff ? int(staff.id) : 0,
-    });
+    }));
     this.setAuditContext({ actor: staff ? clean(staff.name, 80) || String(staff.id) : 'Shop owner', role });
     this.audit('signed_in', 'auth', staff ? staff.id : null, role);
     this.save();
@@ -483,9 +483,25 @@ export class Database {
     };
   }
 
+  /**
+   * New sessions keep only a digest of the bearer token. If the JSON database
+   * is copied, backed up or briefly exposed, the file cannot be replayed as a
+   * live login. Legacy rows with a plaintext `token` field stay valid until
+   * they expire, so an upgrade never signs everybody out unexpectedly.
+   */
+  sessionRecord(token, fields) {
+    return { ...fields, token_hash: hashToken(token) };
+  }
+
+  sessionMatches(item, token, digest = hashToken(token)) {
+    if (item.token_hash) return safeEqual(item.token_hash, digest);
+    return Boolean(item.token) && safeEqual(item.token, token);
+  }
+
   verifyToken(token) {
     if (!token) return null;
-    const session = this.data.sessions.find((item) => safeEqual(item.token, token));
+    const digest = hashToken(token);
+    const session = this.data.sessions.find((item) => this.sessionMatches(item, token, digest));
     if (!session) return null;
     if (new Date(session.expires_at).getTime() <= Date.now()) return null;
     return session;
@@ -493,7 +509,10 @@ export class Database {
 
   logout(token) {
     if (!token) return;
-    this.data.sessions = this.data.sessions.filter((item) => !safeEqual(item.token, token));
+    const digest = hashToken(token);
+    this.data.sessions = this.data.sessions.filter(
+      (item) => !this.sessionMatches(item, token, digest),
+    );
     this.save();
   }
 
@@ -713,7 +732,7 @@ export class Database {
     this.data.sessions = this.data.sessions
       .filter((s) => new Date(s.expires_at).getTime() > Date.now())
       .slice(-40);
-    this.data.sessions.push({ token, created_at: nowIso(), expires_at: expires, role: 'customer', customer_id: customer.id, account_id: account.id });
+    this.data.sessions.push(this.sessionRecord(token, { created_at: nowIso(), expires_at: expires, role: 'customer', customer_id: customer.id, account_id: account.id }));
     this.save();
     return {
       token,
@@ -737,7 +756,7 @@ export class Database {
     this.data.sessions = this.data.sessions
       .filter((s) => new Date(s.expires_at).getTime() > Date.now())
       .slice(-40);
-    this.data.sessions.push({ token, created_at: nowIso(), expires_at: expires, role: 'customer', customer_id: account.customer_id, account_id: account.id });
+    this.data.sessions.push(this.sessionRecord(token, { created_at: nowIso(), expires_at: expires, role: 'customer', customer_id: account.customer_id, account_id: account.id }));
     this.save();
     return {
       token,

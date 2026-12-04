@@ -377,7 +377,8 @@ export function statusBadge(status) {
 export function stockBadge(product) {
   const qty = Number(product.stock_qty) || 0;
   if (qty <= 0) return '<span class="badge badge--danger">Out of stock</span>';
-  const threshold = Math.max(Number(product.low_stock_at) || 5, 5);
+  const configured = Number(product.low_stock_at);
+  const threshold = Number.isFinite(configured) ? configured : 5;
   if (qty <= threshold) return '<span class="badge badge--warn">Low stock</span>';
   return '<span class="badge badge--ok">In stock</span>';
 }

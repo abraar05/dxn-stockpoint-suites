@@ -585,3 +585,24 @@ test('versioned migration: a v1 database is snapshotted, upgraded and reversible
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('courier webhook: closed unless a token is configured and supplied', async () => {
+  const payload = { notification_type: 'delivery_status', consignment_id: 1, status: 'delivered' };
+  const open = await ctx.call('POST', '/api/v1/courier/webhook', { body: payload });
+  assert.equal(open.status, 401, 'an unconfigured webhook must not change order status');
+
+  ctx.db.putSetting('steadfast_webhook_token', 'webhook-secret-value', true);
+  try {
+    const wrong = await ctx.call('POST', '/api/v1/courier/webhook', {
+      body: payload, token: 'not-the-webhook-token',
+    });
+    assert.equal(wrong.status, 401);
+
+    const right = await ctx.call('POST', '/api/v1/courier/webhook', {
+      body: payload, token: 'webhook-secret-value',
+    });
+    assert.equal(right.status, 200);
+  } finally {
+    ctx.db.putSetting('steadfast_webhook_token', '', true);
+  }
+});

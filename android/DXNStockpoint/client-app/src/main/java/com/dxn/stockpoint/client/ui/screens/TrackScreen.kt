@@ -23,7 +23,6 @@ import com.dxn.stockpoint.core.UiState
 import com.dxn.stockpoint.data.model.Order
 import com.dxn.stockpoint.ui.theme.DarkText
 import com.dxn.stockpoint.ui.theme.EmeraldGreen
-import com.dxn.stockpoint.ui.theme.ForestGreen
 
 @Composable
 fun TrackScreen(
@@ -46,12 +45,12 @@ fun TrackScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ForestGreen,
-                    titleContentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         },
-        containerColor = Color(0xFFF0F4F1)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -70,7 +69,7 @@ fun TrackScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.LocalShipping, contentDescription = null, tint = ForestGreen)
+                            Icon(Icons.Default.LocalShipping, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Where is my order?", fontWeight = FontWeight.Bold, color = DarkText)
                         }
@@ -101,7 +100,7 @@ fun TrackScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = orderNumber.isNotBlank() && phone.isNotBlank() && state?.isLoading != true,
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             contentPadding = PaddingValues(14.dp)
                         ) {
                             if (state?.isLoading == true) {

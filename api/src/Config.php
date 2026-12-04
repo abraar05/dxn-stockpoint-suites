@@ -50,10 +50,13 @@ final class Config
                 'charset' => 'utf8mb4',
                 'path'    => '',
             ],
-            'admin_key'       => 'change-me-please',
+            // Secrets are intentionally empty by default. A deployment must
+            // supply real values in config/config.php or via DXN_* env vars;
+            // shipping a known default would hand out admin access.
+            'admin_key'       => '',
             'token_secret'    => '',
             'token_ttl'       => 2592000,            // 30 days
-            'install_key'     => 'install-me',
+            'install_key'     => '',
             'allowed_origins' => '*',
             'timezone'        => 'UTC',
             'debug'           => false,
@@ -131,18 +134,54 @@ final class Config
         return (self::$data['driver'] ?? 'mysql') === 'sqlite';
     }
 
+    /** Values that must never be treated as a deployed secret. */
+    private const PLACEHOLDERS = [
+        '', 'change-me-please', 'change-me', 'change-me-too', 'change-me-please-too',
+        'install-me', 'local-dev-admin-key-change-me',
+        'CHANGE-ME-to-a-random-64-char-string', 'CHANGE-ME-too',
+        'replace-with-64-hex-characters', 'your-database-password',
+    ];
+
+    public static function isPlaceholderSecret(string $value): bool
+    {
+        return in_array(strtolower(trim($value)), array_map('strtolower', self::PLACEHOLDERS), true);
+    }
+
+    /** Returns a usable admin key, or an empty string when none is configured. */
+    public static function adminKey(): string
+    {
+        $key = trim((string) (self::$data['admin_key'] ?? ''));
+        return self::isPlaceholderSecret($key) ? '' : $key;
+    }
+
+    /** Returns a usable installer key, or an empty string when none is configured. */
+    public static function installKey(): string
+    {
+        $key = trim((string) (self::$data['install_key'] ?? ''));
+        return self::isPlaceholderSecret($key) ? '' : $key;
+    }
+
     /**
-     * The secret used to sign access tokens. Falls back to a derivation of the
-     * admin key so a fresh install works without extra setup, but admins are
-     * encouraged to set an explicit value.
+     * The secret used to sign access tokens. Older installs derived it from the
+     * admin key; that fallback remains for backwards compatibility, but a
+     * deployment with neither value configured must fail rather than mint
+     * forgeable tokens.
      */
     public static function tokenSecret(): string
     {
-        $secret = (string) (self::$data['token_secret'] ?? '');
-        if ($secret !== '') {
+        $secret = trim((string) (self::$data['token_secret'] ?? ''));
+        if ($secret !== '' && !self::isPlaceholderSecret($secret)) {
             return $secret;
         }
-        return hash('sha256', 'dxn-stockpoint|' . (self::$data['admin_key'] ?? '') . '|' . self::db('name'));
+        $adminKey = self::adminKey();
+        if ($adminKey === '') {
+            throw new ApiException(
+                'No token secret configured. Set token_secret (or admin_key) in config/config.php or DXN_TOKEN_SECRET.',
+                503,
+                'not_configured'
+            );
+        }
+        return hash('sha256', 'dxn-stockpoint|' . $adminKey . '|' . self::db('name'));
     }
 
     public static function installed(): bool

@@ -34,7 +34,6 @@ import com.dxn.stockpoint.ui.components.CartBadgeFab
 import com.dxn.stockpoint.ui.components.GlassmorphicProductCard
 import com.dxn.stockpoint.ui.components.ProductCardSkeleton
 import com.dxn.stockpoint.ui.theme.EmeraldGreen
-import com.dxn.stockpoint.ui.theme.ForestGreen
 import com.dxn.stockpoint.ui.theme.LightGreen
 
 val CATEGORIES = listOf("All", "Coffee", "Supplements", "Personal Care")
@@ -112,15 +111,15 @@ fun CatalogScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ForestGreen,
-                    titleContentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         },
         floatingActionButton = {
             CartBadgeFab(itemCount = cartItemCount, onClick = onCartClick)
         },
-        containerColor = Color(0xFFF0F4F1)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
 
@@ -154,7 +153,7 @@ fun CatalogScreen(
                         onClick = { onCategorySelected(cat) },
                         label = { Text(cat, fontSize = 12.sp) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ForestGreen,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
                             selectedLabelColor = Color.White
                         )
                     )
@@ -180,7 +179,7 @@ fun CatalogScreen(
                             Spacer(modifier = Modifier.height(16.dp))
                             Button(
                                 onClick = onRefresh,
-                                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) { Text("Retry") }
                         }
                     }
@@ -204,6 +203,22 @@ fun CatalogScreen(
                                 )
                             }
                             item { Spacer(modifier = Modifier.height(80.dp)) } // FAB clearance
+                        }
+                    }
+                }
+
+                // A reset device has no cached catalogue yet and no error to
+                // show: give the user an explicit way to load it instead of a
+                // blank screen.
+                else -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Catalogue not loaded yet", color = Color.Gray)
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(
+                                onClick = onRefresh,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) { Text("Load catalogue") }
                         }
                     }
                 }

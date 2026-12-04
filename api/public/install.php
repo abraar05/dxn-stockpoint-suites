@@ -4,10 +4,12 @@ declare(strict_types=1);
 /**
  * One-page installer. Open it in a browser after uploading the API:
  *
- *     https://your-subdomain.byethost7.com/api/install.php?key=<install_key>
+ *     https://your-subdomain.byethost7.com/api/install.php
  *
- * It creates the tables, seeds the approved 51-product catalog and stores a
- * hashed shop PIN. Submitting again resets the PIN; use /api/v1/migrate for
+ * The install key is entered in the form (never in the URL, where it would be
+ * stored in access logs, browser history and Referer headers). It creates the
+ * tables, seeds the approved 51-product catalog and stores a hashed shop PIN.
+ * Re-running the installer is blocked once installed; use /api/v1/migrate for
  * safe catalog upgrades on an already-installed shop.
  */
 
@@ -26,9 +28,10 @@ use DXN\Util;
 
 $configFile = Config::root('config/config.php');
 $hasConfig = is_file($configFile);
-$installKey = (string) Config::get('install_key', '');
-$providedKey = (string) ($_GET['key'] ?? $_POST['key'] ?? '');
-$keyOk = $installKey === '' || hash_equals($installKey, $providedKey);
+// Fail closed: an installer with no configured key is never usable.
+$installKey = Config::installKey();
+$providedKey = (string) ($_POST['key'] ?? '');
+$keyOk = $installKey !== '' && hash_equals($installKey, $providedKey);
 
 $messages = [];
 $errors = [];
@@ -43,10 +46,15 @@ if ($hasConfig) {
 }
 
 $installedBefore = Config::installed();
+$reinstallBlocked = $installedBefore && getenv('DXN_ALLOW_REINSTALL') !== '1';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    if (!$keyOk) {
-        $errors[] = 'Install key missing or wrong. Append ?key=… using the install_key from config/config.php.';
+    if ($reinstallBlocked) {
+        $errors[] = 'This API is already installed. Delete install.php from the server; use /api/v1/migrate for catalog upgrades.';
+    } elseif ($installKey === '') {
+        $errors[] = 'No install_key is configured in config/config.php. Set one before installing.';
+    } elseif (!$keyOk) {
+        $errors[] = 'Install key missing or wrong. Enter the install_key from config/config.php below.';
     } elseif (!$hasConfig) {
         $errors[] = 'config/config.php is missing.';
     } elseif ($dbError !== null) {
@@ -142,18 +150,22 @@ $origin = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : '
         <code>sql209.byethost7.com</code>. Double-check the database name
         (<code>b7_12345678_dxn</code>) as well.
       </div>
-    <?php elseif (!$keyOk): ?>
-      <div class="err">Install key missing or incorrect.</div>
-      <div class="note">Open <code>install.php?key=YOUR_INSTALL_KEY</code> — the key is the
-        <code>install_key</code> value in <code>config/config.php</code>.</div>
+    <?php elseif ($reinstallBlocked): ?>
+      <div class="ok">This API is already installed.</div>
+      <div class="note">
+        Delete or rename <code>install.php</code>. Use <code>/api/v1/migrate</code>
+        for catalog upgrades. Set <code>DXN_ALLOW_REINSTALL=1</code> only when a
+        deliberate reinstall is required.
+      </div>
     <?php else: ?>
       <?php if ($installedBefore && $messages === []): ?>
-        <div class="ok">This API is already installed. Submitting again will re-run the
-          migration and reset the shop PIN.</div>
+        <div class="ok">Re-installation is allowed on this server. Submitting will
+          re-run the migration and reset the shop PIN.</div>
       <?php endif; ?>
 
       <form method="post" action="install.php">
-        <input type="hidden" name="key" value="<?= Util::e($providedKey) ?>">
+        <label for="installKey">Install key (from config/config.php)</label>
+        <input id="installKey" name="key" type="password" autocomplete="off" required>
 
         <label for="pin">Shop PIN (used by the admin panel on web + Android)</label>
         <input id="pin" name="pin" type="password" inputmode="numeric" placeholder="At least 4 digits" required minlength="4">
@@ -174,7 +186,9 @@ $origin = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : '
         <b>API base URL for the web + Android clients</b><br>
         <code><?= Util::e($origin) ?></code><br><br>
         Health check: <code><?= Util::e($origin) ?>/api/v1/health</code><br>
-        Once everything works, delete or rename <code>install.php</code> on the server.
+        <b>Delete or rename <code>install.php</code> immediately after installation.</b>
+        It is disabled automatically once installed, but removing the file is
+        the only guaranteed protection.
       </div>
     <?php endif; ?>
   </div>

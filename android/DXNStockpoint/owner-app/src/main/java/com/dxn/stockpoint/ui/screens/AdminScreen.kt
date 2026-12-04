@@ -58,18 +58,18 @@ fun AdminScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ForestGreen,
-                    titleContentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         },
-        containerColor = Color(0xFFF0F4F1)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
             ScrollableTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = Color.White,
-                contentColor = ForestGreen,
+                contentColor = MaterialTheme.colorScheme.primary,
                 edgePadding = 0.dp
             ) {
                 tabs.forEachIndexed { index, title ->
@@ -100,7 +100,7 @@ fun AdminScreen(
 private fun DashboardTab(state: UiState<DashboardData>) {
     when {
         state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = ForestGreen)
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         state.error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Error: ${state.error}", color = Color.Red)
@@ -187,7 +187,7 @@ private fun DashboardTab(state: UiState<DashboardData>) {
                             Text(
                                 "✅ All products sufficiently stocked",
                                 modifier = Modifier.padding(16.dp),
-                                color = ForestGreen,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -206,7 +206,6 @@ private fun StockUpdateTab(productsState: UiState<List<Product>>, onUpdateStock:
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
     var quantityText by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
-    var successMsg by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -257,26 +256,15 @@ private fun StockUpdateTab(productsState: UiState<List<Product>>, onUpdateStock:
                     val qty = quantityText.toIntOrNull()
                     if (selectedProduct != null && qty != null) {
                         onUpdateStock(selectedProduct!!.id, qty)
-                        successMsg = "Stock updated for ${selectedProduct!!.name}"
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = selectedProduct != null && quantityText.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(16.dp)
             ) {
                 Text("Update Stock", fontWeight = FontWeight.Bold)
-            }
-        }
-        successMsg?.let {
-            item {
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))
-                ) {
-                    Text("✅ $it", modifier = Modifier.padding(12.dp), color = ForestGreen)
-                }
             }
         }
     }
@@ -296,7 +284,6 @@ private fun AddProductTab(
     var pvPoints by remember { mutableStateOf("") }
     var stockQty by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
-    var submitted by remember { mutableStateOf(false) }
 
     val categories = listOf("Coffee", "Supplements", "Personal Care", "Other")
 
@@ -365,24 +352,16 @@ private fun AddProductTab(
                             pvPoints.toDoubleOrNull() ?: 0.0,
                             stockQty.toIntOrNull() ?: 0
                         )
-                        submitted = true
                         sku = ""; name = ""; retailPrice = ""; memberPrice = ""; pvPoints = ""; stockQty = ""
                     }
                 },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 enabled = sku.isNotBlank() && name.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(16.dp)
             ) {
                 Text("Add Product", fontWeight = FontWeight.Bold)
-            }
-        }
-        if (submitted) {
-            item {
-                Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))) {
-                    Text("✅ Product added successfully!", modifier = Modifier.padding(12.dp), color = ForestGreen)
-                }
             }
         }
     }
@@ -394,7 +373,7 @@ private fun AddProductTab(
 private fun OrdersTab(ordersState: UiState<List<Order>>) {
     when {
         ordersState.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = ForestGreen)
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         ordersState.error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Error: ${ordersState.error}", color = Color.Red)
@@ -422,7 +401,7 @@ private fun OrdersTab(ordersState: UiState<List<Order>>) {
                                 Column {
                                     Text(order.orderNumber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     Text(order.customerName, fontSize = 12.sp, color = Color.Gray)
-                                    Text("৳${"%.2f".format(order.totalAmount)}", color = ForestGreen, fontWeight = FontWeight.Bold)
+                                    Text("৳${"%.2f".format(order.totalAmount)}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                     if (order.courierTrackingCode != null) {
                                         Text("SteadFast: ${order.courierTrackingCode} (${order.courierStatus ?: "in_review"})", fontSize = 10.sp, color = Color(0xFF1976D2))
                                     }

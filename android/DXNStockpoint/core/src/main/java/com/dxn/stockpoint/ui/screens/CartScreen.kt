@@ -78,13 +78,13 @@ fun CartScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ForestGreen,
-                    titleContentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = Color(0xFFF0F4F1)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
 
         if (cartItems.isEmpty()) {
@@ -156,7 +156,7 @@ fun CartScreen(
                                 checked = isMember,
                                 onCheckedChange = { isMember = it },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = ForestGreen,
+                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
                                     checkedTrackColor = LightGreen
                                 )
                             )
@@ -226,7 +226,7 @@ fun CartScreen(
                                 "৳${"%.2f".format(totalAmount)}",
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 18.sp,
-                                color = ForestGreen
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -279,10 +279,10 @@ fun CartScreen(
                     enabled = canCheckout && !isOrderLoading,
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(16.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestGreen)
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                 ) {
                     if (isOrderLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ForestGreen, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(checkoutLabel, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -324,13 +324,13 @@ private fun CartItemRow(
                 Text(
                     "৳${"%.2f".format(if (isMember) item.subtotalMember else item.subtotalRetail)}",
                     fontWeight = FontWeight.ExtraBold,
-                    color = ForestGreen,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 14.sp
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onDecrease, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = ForestGreen)
+                IconButton(onClick = onDecrease) {
+                    Icon(Icons.Default.Remove, contentDescription = "Decrease quantity", tint = MaterialTheme.colorScheme.primary)
                 }
                 Text(
                     "${item.quantity}",
@@ -338,11 +338,11 @@ private fun CartItemRow(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     fontSize = 16.sp
                 )
-                IconButton(onClick = onIncrease, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Add, contentDescription = "Increase", tint = ForestGreen)
+                IconButton(onClick = onIncrease) {
+                    Icon(Icons.Default.Add, contentDescription = "Increase quantity", tint = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFD32F2F))
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Remove from cart", tint = Color(0xFFD32F2F))
                 }
             }
         }

@@ -7,6 +7,45 @@ import { Database } from '../server/lib/db.js';
 import { createApi } from '../server/lib/api.js';
 import { RateLimiter } from '../server/lib/security.js';
 
+const DEFAULT_PIN = '2468';
+const PLACEHOLDER_ADMIN_KEYS = new Set([
+  '', 'local-dev-admin-key-change-me', 'change-me-please', 'change-me-long-random-string',
+]);
+
+/**
+ * A Worker is a public endpoint: missing secrets must never silently fall back
+ * to the documented bootstrap PIN or to an empty admin key. Local development
+ * can opt out explicitly with DXN_ALLOW_INSECURE_DEFAULTS=1.
+ */
+export function validateWorkerEnv(env = {}) {
+  if (env.DXN_ALLOW_INSECURE_DEFAULTS === '1' || env.DXN_ALLOW_INSECURE_DEFAULTS === true) {
+    return { ok: true, relaxed: true };
+  }
+  if (!env.DXN_PIN || String(env.DXN_PIN) === DEFAULT_PIN) {
+    return {
+      ok: false,
+      code: 'missing_pin',
+      message: 'DXN_PIN is missing or still the default. Set it with: wrangler secret put DXN_PIN',
+    };
+  }
+  const key = String(env.DXN_ADMIN_KEY || '');
+  if (PLACEHOLDER_ADMIN_KEYS.has(key)) {
+    return {
+      ok: false,
+      code: 'missing_admin_key',
+      message: 'DXN_ADMIN_KEY is missing or a placeholder. Set it with: wrangler secret put DXN_ADMIN_KEY (use: openssl rand -hex 32)',
+    };
+  }
+  if (key.length < 24) {
+    return {
+      ok: false,
+      code: 'weak_admin_key',
+      message: 'DXN_ADMIN_KEY must be at least 24 characters.',
+    };
+  }
+  return { ok: true, relaxed: false };
+}
+
 let db = null;
 let handleApi = null;
 let initPromise = null;
@@ -17,8 +56,8 @@ async function init(env) {
     const database = new Database({
       dataDir: null,
       catalogPath: null,
-      pin: env.DXN_PIN || '2468',
-      adminKey: env.DXN_ADMIN_KEY || '',
+      pin: String(env.DXN_PIN || DEFAULT_PIN),
+      adminKey: String(env.DXN_ADMIN_KEY || 'local-dev-admin-key-change-me'),
       d1: env.DB,
       deferLoad: true,
     });
@@ -39,6 +78,13 @@ export default {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
       return new Response('DXN StockPoint API. See /api/v1/health', { status: 404 });
+    }
+    const config = validateWorkerEnv(env);
+    if (!config.ok) {
+      return new Response(JSON.stringify({
+        success: false,
+        error: { code: config.code, message: config.message },
+      }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
     const { db: database, handleApi: handler } = await init(env);
 

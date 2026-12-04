@@ -5,7 +5,7 @@ This build is **out of date**. It does not repair installs that saved the dead
 
 Use the current release instead:
 
-## → https://github.com/deskamarx/dxn-stockpoint/releases/tag/v3.1.1
+## → https://github.com/abraar05/dxn-stockpoint-suites/releases
 
 v3.1.1 fixes the default API (`https://dxn.10001mb.com`), auto-migrates any
 stored dead-host URL, and ships the customer accounts + owner PIN admin panel.

@@ -10,7 +10,7 @@ import {
   orderBalance, paymentStatus, paymentStatusLabel, quickAmounts, refundable,
 } from '../docs/js/payments.js';
 import {
-  ROLES, ROLE_RANK, can, addLocalStaff, authenticateLocal, hashPin, setLocalPin, verifyPinHash,
+  ROLES, ROLE_RANK, can, addLocalStaff, authenticateLocal, hashPin, setLocalPin, verifyPinHash, bytesToHex,
 } from '../docs/js/roles.js';
 import { encryptBackup, decryptBackup, isEncryptedBackup } from '../docs/js/crypto.js';
 import { DB_STORES, DB_VERSION, MIGRATIONS, planMigrations } from '../docs/js/db.js';
@@ -109,9 +109,14 @@ test('roles: rank ordering and permission gating', () => {
 test('offline PINs: salted hashes, individual staff and the bootstrap fallback', async () => {
   memory.clear();
   const hash = await hashPin('1357');
-  assert.match(hash, /^sha256\$[0-9a-f]{64}$/);
+  assert.match(hash, /^pbkdf2\$\d+\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
   assert.equal(await verifyPinHash('1357', hash), true);
   assert.equal(await verifyPinHash('9753', hash), false);
+  assert.notEqual(await hashPin('1357'), hash, 'each hash gets a fresh salt');
+  const legacyDigest = await crypto.subtle.digest(
+    'SHA-256', new TextEncoder().encode('dxn-local-v1:1357'),
+  );
+  assert.equal(await verifyPinHash('1357', `sha256$${bytesToHex(legacyDigest)}`), true, 'legacy hashes still verify');
 
   const staff = await addLocalStaff({ name: 'Counter two', role: ROLES.CASHIER, pin: '9753' });
   assert.equal(staff.role, 'CASHIER');

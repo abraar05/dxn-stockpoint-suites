@@ -199,11 +199,19 @@ class StockpointRepository {
      */
     suspend fun placeOrder(request: PlaceOrderRequest): Result<PlaceOrderResponse> = try {
         val response = api.placeOrder(request)
-        response.order?.let { order ->
+        // A rejection (insufficient stock, validation, auth) still returns HTTP
+        // 200 with success=false. Never report that as a recorded sale: callers
+        // clear the cart and decrement stock on Success.
+        val order = response.order
+        if (!response.success || order == null) {
+            val message = response.warning?.takeIf { it.isNotBlank() }
+                ?: "The server did not accept this order. Check stock and try again."
+            Result.Error(message)
+        } else {
             JsonCache.removeOutbox(request.clientUuid)
             saveOrders(listOf(order), currentRev())
+            Result.Success(response)
         }
-        Result.Success(response)
     } catch (e: Throwable) {
         if (isOffline(e)) {
             enqueue(request)

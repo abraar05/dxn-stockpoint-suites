@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.sp
 import com.dxn.stockpoint.client.BuildConfig
 import com.dxn.stockpoint.ui.theme.DarkText
 import com.dxn.stockpoint.ui.theme.EmeraldGreen
-import com.dxn.stockpoint.ui.theme.ForestGreen
 import com.dxn.stockpoint.ui.theme.LightGreen
 import com.dxn.stockpoint.ui.theme.AppTheme
 
@@ -46,12 +45,12 @@ fun ClientSettingsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ForestGreen,
-                    titleContentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         },
-        containerColor = Color(0xFFF0F4F1)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -91,7 +90,7 @@ fun ClientSettingsScreen(
                                 saved = true
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -142,7 +141,7 @@ fun ClientSettingsScreen(
                         Text(
                             "DXN Shop",
                             fontWeight = FontWeight.ExtraBold,
-                            color = ForestGreen,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 18.sp
                         )
                         Text("Customer app", fontSize = 12.sp, color = Color.Gray)

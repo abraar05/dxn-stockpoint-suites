@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Database } from './lib/db.js';
 import { createApi } from './lib/api.js';
-import { clientIp, RateLimiter } from './lib/security.js';
+import { clientIp, RateLimiter, validateProductionSecrets } from './lib/security.js';
 import { mimeFor } from './lib/util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -67,25 +67,16 @@ const db = new Database({
   adminKey: ADMIN_KEY,
 });
 
-if (PRODUCTION) {
-  if (PIN === '2468') {
-    console.error('Refusing to start in production mode with the default PIN 2468. Set DXN_PIN.');
-    process.exit(1);
-  }
-  if (ADMIN_KEY === 'local-dev-admin-key-change-me') {
-    console.error('Refusing to start in production mode with the default admin key. Set DXN_ADMIN_KEY.');
-    process.exit(1);
-  }
-  if (ADMIN_KEY.length < 24) {
-    console.warn('WARNING: DXN_ADMIN_KEY is shorter than 24 characters. Use a long random value.');
-  }
-  if (!TRUST_PROXY) {
-    console.warn('WARNING: DXN_TRUST_PROXY is off. Per-IP rate limits will see the reverse proxy address.');
-  }
-  if (CORS_ORIGINS.includes('*')) {
-    console.warn('WARNING: DXN_CORS_ORIGINS=* allows every website to call the API. Prefer an explicit list.');
-  }
-}
+const preflight = validateProductionSecrets({
+  pin: PIN,
+  adminKey: ADMIN_KEY,
+  production: PRODUCTION,
+  trustProxy: TRUST_PROXY,
+  corsOrigins: CORS_ORIGINS,
+});
+for (const warning of preflight.warnings) console.warn(`WARNING: ${warning}`);
+for (const error of preflight.errors) console.error(error);
+if (!preflight.ok) process.exit(1);
 
 if (DEMO && db.data.orders.length === 0) {
   const result = db.seedDemoOrders();

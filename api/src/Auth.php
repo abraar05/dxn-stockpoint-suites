@@ -154,7 +154,7 @@ final class Auth
     public static function isAdmin(): bool
     {
         $key = Request::header('X-Api-Key');
-        $adminKey = (string) Config::get('admin_key', '');
+        $adminKey = Config::adminKey();
         if ($key !== null && $adminKey !== '' && hash_equals($adminKey, $key)) {
             return true;
         }

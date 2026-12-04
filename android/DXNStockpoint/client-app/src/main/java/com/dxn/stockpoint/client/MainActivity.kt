@@ -27,12 +27,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dxn.stockpoint.client.ui.screens.AccountScreen
 import com.dxn.stockpoint.client.ui.screens.ClientOrdersScreen
 import com.dxn.stockpoint.client.ui.screens.ClientSettingsScreen
 import com.dxn.stockpoint.client.ui.screens.TrackScreen
+import com.dxn.stockpoint.data.api.RetrofitClient
 import com.dxn.stockpoint.data.local.Prefs
 import com.dxn.stockpoint.ui.theme.AppTheme
 import com.dxn.stockpoint.client.viewmodel.ClientViewModel
@@ -41,7 +43,6 @@ import com.dxn.stockpoint.ui.screens.CartScreen
 import com.dxn.stockpoint.ui.screens.CatalogScreen
 import com.dxn.stockpoint.ui.theme.DXNStockpointTheme
 import com.dxn.stockpoint.ui.theme.EmeraldGreen
-import com.dxn.stockpoint.ui.theme.ForestGreen
 
 private enum class ClientTab(val title: String, val icon: ImageVector) {
     SHOP("Shop", Icons.Default.Storefront),
@@ -89,6 +90,7 @@ private fun DXNShopApp(viewModel: ClientViewModel, themeName: MutableState<Strin
     val loggedIn by viewModel.loggedIn.collectAsState()
     val authBusy by viewModel.authBusy.collectAsState()
     val authError by viewModel.authError.collectAsState()
+    val profileError by viewModel.profileError.collectAsState()
     val ordersState by viewModel.orders.collectAsState()
     val trackState by viewModel.track.collectAsState()
 
@@ -144,19 +146,33 @@ private fun DXNShopApp(viewModel: ClientViewModel, themeName: MutableState<Strin
                             Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = ForestGreen, titleContentColor = Color.White)
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary, titleContentColor = MaterialTheme.colorScheme.onPrimary)
                 )
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            webViewClient = WebViewClient()
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            loadUrl("https://deskamarx.github.io/dxn-stockpoint/#/pv")
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (RetrofitClient.hasBaseUrl()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                webViewClient = WebViewClient()
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                loadUrl(RetrofitClient.getBaseUrl().trimEnd('/') + "/#/pv")
+                            }
+                        },
+                        onRelease = { webView -> webView.stopLoading(); webView.destroy() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Set the shop server address in Settings to open the PV planner.",
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
             return
         }
@@ -184,7 +200,7 @@ private fun DXNShopApp(viewModel: ClientViewModel, themeName: MutableState<Strin
                                     Icon(
                                         imageVector = item.icon,
                                         contentDescription = item.title,
-                                        tint = if (selected) ForestGreen else Color.Gray
+                                        tint = if (selected) MaterialTheme.colorScheme.primary else Color.Gray
                                     )
                                     if (item == ClientTab.CART && cartCount > 0) {
                                         Badge(
@@ -208,7 +224,7 @@ private fun DXNShopApp(viewModel: ClientViewModel, themeName: MutableState<Strin
                                     item.title,
                                     fontSize = 11.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) ForestGreen else Color.Gray
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
@@ -283,6 +299,7 @@ private fun DXNShopApp(viewModel: ClientViewModel, themeName: MutableState<Strin
                     loggedIn = loggedIn,
                     busy = authBusy,
                     error = authError,
+                    profileError = profileError,
                     onLogin = { phone, password -> viewModel.login(phone, password) },
                     onRegister = { name, phone, password, email ->
                         viewModel.register(name, phone, password, email)

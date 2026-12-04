@@ -28,7 +28,6 @@ import com.dxn.stockpoint.ui.components.SyncStrip
 import com.dxn.stockpoint.ui.screens.*
 import com.dxn.stockpoint.ui.theme.DXNStockpointTheme
 import com.dxn.stockpoint.ui.theme.EmeraldGreen
-import com.dxn.stockpoint.ui.theme.ForestGreen
 import com.dxn.stockpoint.viewmodel.StockpointViewModel
 enum class NavItem(val title: String, val icon: ImageVector) {
     CATALOG("Catalog", Icons.Default.Storefront),
@@ -146,7 +145,7 @@ fun DXNStockpointApp(viewModel: StockpointViewModel) {
                                     Icon(
                                         imageVector = item.icon,
                                         contentDescription = item.title,
-                                        tint = if (isSelected) ForestGreen else Color.Gray
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray
                                     )
                                     if (item == NavItem.CART && cartCount > 0) {
                                         Badge(
@@ -181,7 +180,7 @@ fun DXNStockpointApp(viewModel: StockpointViewModel) {
                                     text = item.title,
                                     fontSize = 11.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) ForestGreen else Color.Gray
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
@@ -328,7 +327,7 @@ fun DXNStockpointApp(viewModel: StockpointViewModel) {
                         }
                     }
                 ) {
-                    Text(if (pinBusy) "Checking…" else "Unlock", color = ForestGreen, fontWeight = FontWeight.Bold)
+                    Text(if (pinBusy) "Checking…" else "Unlock", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

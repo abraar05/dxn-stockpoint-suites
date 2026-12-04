@@ -63,9 +63,17 @@ export function isAdminRole(role) {
 
 const LOCAL_STAFF_KEY = 'dxn.staff.v1';
 export const DEFAULT_ADMIN_PIN = '2468';
+const LOCAL_HASH_SALT = 'dxn-local-v1';
+const PBKDF2_ITERATIONS = 150000;
 
 export function bytesToHex(bytes) {
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
 }
 
 function fallbackHash(text) {
@@ -80,19 +88,55 @@ function fallbackHash(text) {
   return `fnv1a$${h1.toString(16)}${h2.toString(16)}`;
 }
 
-export async function hashPin(pin, salt = 'dxn-local-v1') {
-  const text = `${salt}:${String(pin || '')}`;
-  if (typeof crypto !== 'undefined' && crypto.subtle) {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return `sha256$${bytesToHex(digest)}`;
+async function pbkdf2Hex(pin, saltHex, iterations) {
+  const subtle = crypto.subtle;
+  const key = await subtle.importKey('raw', new TextEncoder().encode(String(pin || '')), 'PBKDF2', false, ['deriveBits']);
+  const bits = await subtle.deriveBits(
+    { name: 'PBKDF2', salt: hexToBytes(saltHex), iterations, hash: 'SHA-256' },
+    key,
+    256,
+  );
+  return bytesToHex(bits);
+}
+
+/**
+ * Offline PIN hashes use PBKDF2-SHA256 with a fresh random salt per staff
+ * member. The older unsalted-format hashes are still verified so existing
+ * devices keep working; every successful PIN change upgrades the stored hash.
+ */
+export async function hashPin(pin, salt = null) {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    return fallbackHash(`${LOCAL_HASH_SALT}:${String(pin || '')}`);
   }
-  return fallbackHash(text);
+  const saltHex = salt
+    ? String(salt)
+    : bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  const digest = await pbkdf2Hex(pin, saltHex, PBKDF2_ITERATIONS);
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${saltHex}$${digest}`;
 }
 
 export async function verifyPinHash(pin, hash) {
   if (!hash) return false;
-  const candidate = await hashPin(pin, 'dxn-local-v1');
-  return candidate === hash;
+  const text = String(hash);
+  const parts = text.split('$');
+  if (parts[0] === 'pbkdf2' && parts.length === 4) {
+    try {
+      const digest = await pbkdf2Hex(pin, parts[2], Number(parts[1]));
+      return digest === parts[3];
+    } catch {
+      return false;
+    }
+  }
+  // Legacy formats: keep existing installations signable in.
+  if (parts[0] === 'sha256' && typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(`${LOCAL_HASH_SALT}:${String(pin || '')}`),
+    );
+    return `sha256$${bytesToHex(digest)}` === text;
+  }
+  if (parts[0] === 'fnv1a') return fallbackHash(`${LOCAL_HASH_SALT}:${String(pin || '')}`) === text;
+  return false;
 }
 
 /** Reads the locally cached staff list (the server is still the authority). */

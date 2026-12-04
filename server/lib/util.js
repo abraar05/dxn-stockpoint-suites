@@ -89,6 +89,11 @@ export function safeEqual(a, b) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
+/** Session tokens are random, so a SHA-256 digest is enough to store them safely. */
+export function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token ?? '')).digest('hex');
+}
+
 export function slug(value) {
   return String(value ?? '')
     .toLowerCase()

@@ -6,7 +6,6 @@ import com.google.gson.TypeAdapter
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
-import com.dxn.stockpoint.core.BuildConfig
 import com.dxn.stockpoint.core.CoreConfig
 import com.dxn.stockpoint.data.local.Prefs
 import okhttp3.OkHttpClient
@@ -35,9 +34,9 @@ object RetrofitClient {
     }
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        // Never leak request/response bodies (or tokens) in release builds.
-        level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC
-        else HttpLoggingInterceptor.Level.NONE
+        // Even BASIC logs full URLs, and some endpoints carry phone numbers and
+        // order numbers in the query string. Never log network traffic.
+        level = HttpLoggingInterceptor.Level.NONE
     }
 
     private val authInterceptor = okhttp3.Interceptor { chain ->

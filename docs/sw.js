@@ -5,7 +5,7 @@
  * responses (different origin) so sync always talks to the real server.
  */
 
-const VERSION = 'dxn-stockpoint-3.4.0-r1';
+const VERSION = 'dxn-stockpoint-3.4.0-r2';
 const SHELL = [
   './',
   './index.html',
@@ -133,12 +133,19 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(VERSION).then((cache) => cache.put('./index.html', copy)).catch(() => {});
+        .then(async (response) => {
+          if (response && response.ok) {
+            // Keep the write inside respondWith: a worker can be terminated as
+            // soon as that promise settles, which used to lose the offline copy.
+            try {
+              const cache = await caches.open(VERSION);
+              await cache.put(request, response.clone());
+            } catch { /* storage full or unavailable */ }
+          }
           return response;
         })
-        .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./'))),
+        .catch(() => caches.match(request, { ignoreSearch: true })
+          .then((cached) => cached || caches.match('./index.html') || caches.match('./'))),
     );
     return;
   }
@@ -146,10 +153,12 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(request).then((cached) => {
       const network = fetch(request)
-        .then((response) => {
+        .then(async (response) => {
           if (response && response.status === 200 && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(VERSION).then((cache) => cache.put(request, copy)).catch(() => {});
+            try {
+              const cache = await caches.open(VERSION);
+              await cache.put(request, response.clone());
+            } catch { /* storage full or unavailable */ }
           }
           return response;
         })

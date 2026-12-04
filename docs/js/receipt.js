@@ -204,9 +204,13 @@ export function openReceipt(source, { justSaved = false } = {}) {
         toast('PDF downloaded.', 'ok');
       });
       panel.querySelector('[data-receipt-share]')?.addEventListener('click', async () => {
-        const result = await shareReceipt(order);
-        if (result.cancelled) return;
-        toast(result.via === 'download' ? 'PDF downloaded — share it from your files.' : 'Receipt shared.', 'ok');
+        try {
+          const result = await shareReceipt(order);
+          if (result.cancelled) return;
+          toast(result.via === 'download' ? 'PDF downloaded — share it from your files.' : 'Receipt shared.', 'ok');
+        } catch (error) {
+          toast(error?.message || 'Could not share the receipt.', 'error');
+        }
       });
       panel.querySelector('[data-receipt-wa]')?.addEventListener('click', () => {
         const phone = digits(order.customer_phone) || store.state.settings.whatsapp_number;

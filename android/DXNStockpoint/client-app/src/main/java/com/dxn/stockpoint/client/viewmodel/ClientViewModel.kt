@@ -60,6 +60,9 @@ class ClientViewModel(app: Application) : AndroidViewModel(app) {
     private val _profile = MutableStateFlow<CustomerProfile?>(null)
     val profile: StateFlow<CustomerProfile?> = _profile.asStateFlow()
 
+    private val _profileError = MutableStateFlow<String?>(null)
+    val profileError: StateFlow<String?> = _profileError.asStateFlow()
+
     private val _loggedIn = MutableStateFlow(Prefs.token != null)
     val loggedIn: StateFlow<Boolean> = _loggedIn.asStateFlow()
 
@@ -103,6 +106,13 @@ class ClientViewModel(app: Application) : AndroidViewModel(app) {
     fun loadProducts() {
         viewModelScope.launch {
             val cached = repository.cachedProducts()
+            if (!RetrofitClient.hasBaseUrl()) {
+                _products.value = UiState(
+                    data = cached.takeIf { it.isNotEmpty() },
+                    error = if (cached.isEmpty()) "Set the shop server address in Settings to load the catalogue." else null
+                )
+                return@launch
+            }
             _products.value = UiState(data = cached.takeIf { it.isNotEmpty() }, isLoading = true)
             when (val r = repository.getProducts()) {
                 is Result.Success -> _products.value = UiState(data = r.data)
@@ -329,12 +339,18 @@ class ClientViewModel(app: Application) : AndroidViewModel(app) {
                     val customer = r.data.customer
                     _profile.value = customer
                     _loggedIn.value = customer != null
+                    _profileError.value = null
                 }
                 is Result.Error -> {
                     if (r.code == "http_401" || r.code == "http_403") {
                         RetrofitClient.clearToken()
                         _profile.value = null
                         _loggedIn.value = false
+                        _profileError.value = null
+                    } else {
+                        // Keep the last known profile while offline, but surface the
+                        // failure so the account screen is not silently stale.
+                        _profileError.value = r.message
                     }
                 }
             }
@@ -347,6 +363,7 @@ class ClientViewModel(app: Application) : AndroidViewModel(app) {
         _loggedIn.value = false
         _orders.value = UiState()
         _authError.value = null
+        _profileError.value = null
     }
 
     fun clearAuthError() { _authError.value = null }
@@ -397,7 +414,7 @@ class ClientViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(if (first) 1_200L else 20_000L)
                 first = false
-                syncNow(quiet = true)
+                if (RetrofitClient.hasBaseUrl()) syncNow(quiet = true)
             }
         }
     }

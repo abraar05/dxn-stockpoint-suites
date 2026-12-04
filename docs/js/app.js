@@ -301,7 +301,9 @@ function openAccount() {
       panel.querySelector('[data-signin]')?.addEventListener('click', () => { close(); openLogin(); });
       panel.querySelector('[data-custsignin]')?.addEventListener('click', () => { close(); openCustomerAuth('login'); });
       panel.querySelector('[data-signout]')?.addEventListener('click', async () => {
-        await api.logout();
+        try {
+          await api.logout();
+        } catch { /* sign out locally even if the server is unreachable */ }
         store.setAdmin(false);
         close();
         toast('Signed out.');

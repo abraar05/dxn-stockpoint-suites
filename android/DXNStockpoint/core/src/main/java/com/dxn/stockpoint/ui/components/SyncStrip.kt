@@ -75,7 +75,7 @@ fun SyncStrip(
             Text("rev ${state.serverRev}", fontSize = 10.sp, color = Color.Gray)
             Spacer(modifier = Modifier.width(6.dp))
         }
-        IconButton(onClick = onSync, modifier = Modifier.size(28.dp)) {
+        IconButton(onClick = onSync) {
             Icon(
                 imageVector = if (state.syncing) Icons.Default.Sync else Icons.Default.Refresh,
                 contentDescription = "Sync now",
@@ -83,7 +83,7 @@ fun SyncStrip(
                 modifier = Modifier.size(16.dp)
             )
         }
-        IconButton(onClick = onAccount, modifier = Modifier.size(28.dp)) {
+        IconButton(onClick = onAccount) {
             Icon(
                 imageVector = if (accountUnlocked) Icons.Default.LockOpen else Icons.Default.Lock,
                 contentDescription = accountDescription,

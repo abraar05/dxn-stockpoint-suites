@@ -242,7 +242,7 @@ final class CourierController
             $token = trim($m[1]);
         }
         $expected = SteadFast::webhookToken();
-        if ($expected !== '' && !hash_equals($expected, $token)) {
+        if ($expected === '' || !hash_equals($expected, $token)) {
             Response::error('Unauthorized', 401, 'unauthorized');
         }
 

@@ -58,21 +58,31 @@ object JsonCache {
         if (!legacyDir.exists()) return
         val stateFile = File(legacyDir, STATE_FILE)
         val outboxFile = File(legacyDir, OUTBOX_FILE)
-        runCatching {
+        try {
+            // One corrupt legacy file must not stop the other from migrating.
             if (stateFile.exists() && db().readState() == CachedState()) {
-                gson.fromJson(stateFile.readText(), CachedState::class.java)
-                    ?.let { db().writeState(it) }
+                runCatching {
+                    gson.fromJson(stateFile.readText(), CachedState::class.java)
+                        ?.let { db().writeState(it) }
+                }
             }
             if (outboxFile.exists() && db().readOutbox().isEmpty()) {
                 // Array<T> is a concrete Type even after R8 strips anonymous
                 // TypeToken generic signatures.
-                gson.fromJson(outboxFile.readText(), Array<OutboxEntry>::class.java)
-                    ?.toList()
-                    ?.let { db().replaceOutbox(it) }
+                runCatching {
+                    gson.fromJson(outboxFile.readText(), Array<OutboxEntry>::class.java)
+                        ?.toList()
+                        ?.let { db().replaceOutbox(it) }
+                }
             }
+        } finally {
             // Keep the originals as forensic copies instead of deleting them.
-            if (stateFile.exists()) stateFile.renameTo(File(legacyDir, "$STATE_FILE.migrated"))
-            if (outboxFile.exists()) outboxFile.renameTo(File(legacyDir, "$OUTBOX_FILE.migrated"))
+            // Renaming in finally means a corrupt file cannot make startup retry
+            // the migration forever.
+            runCatching {
+                if (stateFile.exists()) stateFile.renameTo(File(legacyDir, "$STATE_FILE.migrated"))
+                if (outboxFile.exists()) outboxFile.renameTo(File(legacyDir, "$OUTBOX_FILE.migrated"))
+            }
         }
     }
 

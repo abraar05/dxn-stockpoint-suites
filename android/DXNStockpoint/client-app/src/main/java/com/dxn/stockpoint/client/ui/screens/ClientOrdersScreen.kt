@@ -22,7 +22,6 @@ import com.dxn.stockpoint.core.UiState
 import com.dxn.stockpoint.data.model.Order
 import com.dxn.stockpoint.ui.theme.DarkText
 import com.dxn.stockpoint.ui.theme.EmeraldGreen
-import com.dxn.stockpoint.ui.theme.ForestGreen
 
 @Composable
 fun ClientOrdersScreen(
@@ -42,12 +41,12 @@ fun ClientOrdersScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ForestGreen,
-                    titleContentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         },
-        containerColor = Color(0xFFF0F4F1)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (!loggedIn) {
             Box(
@@ -60,7 +59,7 @@ fun ClientOrdersScreen(
                     Icon(
                         Icons.Default.ReceiptLong,
                         contentDescription = null,
-                        tint = ForestGreen.copy(alpha = 0.5f),
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                         modifier = Modifier.size(56.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -68,7 +67,7 @@ fun ClientOrdersScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = onSignIn,
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) { Text("Sign in") }
                 }
             }
@@ -83,7 +82,7 @@ fun ClientOrdersScreen(
                         .fillMaxSize()
                         .padding(padding),
                     contentAlignment = Alignment.Center
-                ) { CircularProgressIndicator(color = ForestGreen) }
+                ) { CircularProgressIndicator(color = MaterialTheme.colorScheme.primary) }
             }
 
             state.error != null && orders.isEmpty() -> {
@@ -98,7 +97,7 @@ fun ClientOrdersScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = onRefresh,
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) { Text("Retry") }
                     }
                 }
@@ -183,7 +182,7 @@ private fun OrderCard(order: Order, onTrack: () -> Unit) {
             ) {
                 Column {
                     Text("Total", fontSize = 11.sp, color = Color.Gray)
-                    Text("৳${"%.2f".format(order.totalAmount)}", fontWeight = FontWeight.ExtraBold, color = ForestGreen)
+                    Text("৳${"%.2f".format(order.totalAmount)}", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("PV", fontSize = 11.sp, color = Color.Gray)
@@ -206,7 +205,7 @@ private fun OrderCard(order: Order, onTrack: () -> Unit) {
 
             Spacer(modifier = Modifier.height(6.dp))
             TextButton(onClick = onTrack, contentPadding = PaddingValues(0.dp)) {
-                Text("Track this order", fontWeight = FontWeight.Bold, color = ForestGreen, fontSize = 12.sp)
+                Text("Track this order", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
             }
         }
     }

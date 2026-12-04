@@ -9,4 +9,4 @@ database_name = "dxn-stockpoint"
 database_id = "d10b5236-b361-478a-9d0c-c32b120147a0"
 
 [vars]
-DXN_CORS_ORIGINS = "https://abraar05.github.io"
+DXN_CORS_ORIGINS = "https://abraar05.github.io,https://deskamarx.github.io"

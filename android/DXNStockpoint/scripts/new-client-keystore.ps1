@@ -45,10 +45,10 @@ if ($LASTEXITCODE -ne 0) { throw "keytool failed" }
 @"
 # Customer app signing credentials - generated $(Get-Date -Format o)
 # Keep this file and $Keystore private. Both are gitignored.
-`$env:DXN_CLIENT_KEYSTORE="$Keystore"
-`$env:DXN_CLIENT_KEYSTORE_PASSWORD="$password"
-`$env:DXN_CLIENT_KEY_ALIAS="$Alias"
-`$env:DXN_CLIENT_KEY_PASSWORD="$password"
+DXN_CLIENT_KEYSTORE=$Keystore
+DXN_CLIENT_KEYSTORE_PASSWORD=$password
+DXN_CLIENT_KEY_ALIAS=$Alias
+DXN_CLIENT_KEY_PASSWORD=$password
 "@ | Set-Content -Path $EnvFile -Encoding UTF8
 
 Write-Host "Created $Keystore"
